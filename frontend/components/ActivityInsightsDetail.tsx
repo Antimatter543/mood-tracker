@@ -9,7 +9,7 @@ import {
     type DimensionValue,
 } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
-import { Svg, Polyline } from 'react-native-svg';
+import { Svg, Polyline, Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 
@@ -570,8 +570,11 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
     color,
     styles,
 }) => {
+    const colors = useThemeColors();
+    const negativeColor = colors.isDark ? '#FF8A80' : '#E57373';
     const [width, setWidth] = useState(0);
     const points = sparklinePoints(values, width, SPARK_HEIGHT);
+    const grid =[0, 2, 4, 6, 8, 10].map((value) =>({y: Math.round((SPARK_HEIGHT - value * SPARK_HEIGHT / 10) * 10) / 10, label: value.toString()}));
     const pointsStr = points.map((p) => `${p.x},${p.y}`).join(' ');
     return (
         <View
@@ -584,6 +587,20 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
         >
             {width > 0 && points.length > 1 && (
                 <Svg width={width} height={SPARK_HEIGHT}>
+                    {grid.map((g) => (
+                        <React.Fragment key={`grid-${g.label}`}>
+                            <Line
+                                accessibilityLabel={g.label}
+                                x1={0}
+                                y1={g.y}
+                                x2={width}
+                                y2={g.y}
+                                stroke={Number.parseInt(g.label) <= 4 ? negativeColor : colors.border}
+                                strokeOpacity={0.8}
+                                strokeWidth={1.3}
+                            />
+                        </React.Fragment>
+                    ))}
                     <Polyline
                         points={pointsStr}
                         fill="none"
@@ -598,9 +615,9 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
     );
 };
 
-type Styles = ReturnType<typeof makeStyles>;
+type Styles = ReturnType<typeof useThemedStyles>;
 
-const makeStyles = (colors: ThemeColors) =>
+const useThemedStyles = (colors: ThemeColors) => useMemo(() =>
     StyleSheet.create({
         screen: {
             flex: 1,
@@ -914,6 +931,6 @@ const makeStyles = (colors: ThemeColors) =>
             color: colors.textSecondary,
             textAlign: 'center',
         },
-    });
+    }), [colors]);
 
 export default ActivityInsightsDetail;
