@@ -181,8 +181,8 @@ const MoodChart: React.FC<{
                             y1={yFor(g)}
                             x2={plotRight}
                             y2={yFor(g)}
-                            stroke={colors.textSecondary}
-                            strokeOpacity={0.5}
+                            stroke={colors.grid}
+                            strokeOpacity={0.8}
                             strokeWidth={1}
                         />
                     ))}

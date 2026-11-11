@@ -18,7 +18,7 @@ import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { Card } from '@/components/Card';
 import { ActivityIcon } from '@/components/activityIcon';
 import { Activity, ActivityGroup } from '@/components/types';
-import { moodColor } from '@/components/timeline/moodColor';
+import { moodColor, lowMoodColor } from '@/components/timeline/moodColor';
 import PeriodSwipe from '@/components/PeriodSwipe';
 import {
     ENTRIES_FOR_ACTIVITY_IN_RANGE,
@@ -272,9 +272,7 @@ export const ActivityInsightsDetail: React.FC<{
     const imp = model.impact;
     const varColor =
         v.kind === 'consistent_low'
-            ? colors.isDark
-                ? '#FF8A80'
-                : '#E57373'
+            ? lowMoodColor(colors.isDark)
             : v.kind === 'insufficient'
               ? colors.textSecondary
               : colors.accent;
@@ -539,8 +537,7 @@ export const ActivityInsightsDetail: React.FC<{
     );
 };
 
-const varColorForNegative = (colors: ThemeColors): string =>
-    colors.isDark ? '#FF8A80' : '#E57373';
+const varColorForNegative = (colors: ThemeColors): string => lowMoodColor(colors.isDark);
 
 /** A single labelled proportional bar (value on the 0–10 mood scale). */
 const CompareBar: React.FC<{
@@ -571,7 +568,7 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
     styles,
 }) => {
     const colors = useThemeColors();
-    const negativeColor = colors.isDark ? '#FF8A80' : '#E57373';
+    const negativeColor = lowMoodColor(colors.isDark);
     const [width, setWidth] = useState(0);
     const points = sparklinePoints(values, width, SPARK_HEIGHT);
     const grid =[0, 2, 4, 6, 8, 10].map((value) =>({y: Math.round((SPARK_HEIGHT - value * SPARK_HEIGHT / 10) * 10) / 10, label: value.toString()}));
@@ -595,7 +592,13 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
                                 y1={g.y}
                                 x2={width}
                                 y2={g.y}
-                                stroke={Number.parseInt(g.label) <= 4 ? negativeColor : colors.border}
+                                stroke={
+                                    Number.parseInt(g.label) <= 4
+                                        ? negativeColor
+                                        : Number.parseInt(g.label) >= 6
+                                          ? moodColor(Number(g.label), colors.accent, colors.border)
+                                          : colors.border
+                                }
                                 strokeOpacity={0.8}
                                 strokeWidth={1.3}
                             />

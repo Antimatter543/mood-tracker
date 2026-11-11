@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, LayoutChangeEvent } from 'react-native';
 import Svg, { Path, Circle, Defs, LinearGradient, Stop, Line } from 'react-native-svg';
 import { useThemeColors } from '@/styles/global';
-import { moodColor } from '@/components/timeline/moodColor';
+import { moodColor, lowMoodColor } from '@/components/timeline/moodColor';
 import {
     buildChartGeometry,
     type ChartDims,
@@ -53,7 +53,7 @@ export const MoodWeekChart: React.FC<MoodWeekChartProps> = ({
 }) => {
     const colors = useThemeColors();
     const [width, setWidth] = useState(0);
-    const negativeColor = colors.isDark ? '#FF8A80' : '#E57373';
+    const negativeColor = lowMoodColor(colors.isDark);
 
     const styles = useMemo(
         () =>
@@ -134,7 +134,13 @@ export const MoodWeekChart: React.FC<MoodWeekChartProps> = ({
                                     y1={g.y}
                                     x2={width}
                                     y2={g.y}
-                                    stroke={Number.parseInt(g.label) <= 4 ? negativeColor : colors.border}
+                                    stroke={
+                                        Number.parseInt(g.label) <= 4
+                                            ? negativeColor
+                                            : Number.parseInt(g.label) >= 6
+                                              ? moodColor(Number(g.label), colors.accent, colors.border)
+                                              : colors.border
+                                    }
                                     strokeOpacity={0.8}
                                     strokeWidth={1.3}
                                 />
