@@ -27,9 +27,10 @@ import { getActivityGroups } from '@/databases/groups';
  * "Explore your activities" — a search box + a tappable, entry-count-sorted list
  * of every activity. Tapping one opens its full-screen insights detail (through
  * the in-tree OverlayModal, never a native <Modal>). Lives at the BOTTOM of the
- * Home tab. Rendered INSIDE Home's Layout ScrollView, so the list is a plain
- * mapped View (no FlatList / no nested scroll view — see visibleActivities: the
- * default browse view is capped at the top 10, so this maps at most ~dozens).
+ * Home tab. The card is wrapped in PeriodSwipe (which brings its own nested
+ * ScrollView for period paging), so the list itself is a plain mapped
+ * View (no FlatList — see visibleActivities: the default browse view is capped
+ * at the top 10, so this maps at most ~dozens).
  *
  * The default (collapsed, unsearched) view shows only the top 10 activities; a
  * "See all (N)" affordance expands to the full list ("Show less" collapses).
@@ -95,7 +96,7 @@ export const ActivityExplorer: React.FC = () => {
                 <Text style={styles.title}>Explore your activities</Text>
                 <Text style={styles.subtitle}>
                     Shows activity data for {periodLabel}. You can change the period by swiping left or right
-                    and on the time window tab. Open any activity to see its mood pattern, variability, and
+                    and on the Time period tab. Open any activity to see its mood pattern, variability, and
                     what you pair it with.
                 </Text>
 
@@ -103,7 +104,7 @@ export const ActivityExplorer: React.FC = () => {
                     <View style={styles.emptyState}>
                         <Feather name="search" size={26} color={colors.textSecondary} />
                         <Text style={styles.emptyText}>
-                            No activities for {periodLabel}. Change the period or add some while logging a mood and they'll appear here.
+                            No activities yet. Add some while logging a mood and they'll appear here.
                         </Text>
                     </View>
                 ) : (

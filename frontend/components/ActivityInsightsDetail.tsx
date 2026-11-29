@@ -280,16 +280,16 @@ export const ActivityInsightsDetail: React.FC<{
 
     const maxFrequency = Math.max(5, ...model.buckets);
 
-    const getBarHeight = (count: number) => {
-        if (maxFrequency === 0) return 0;
-        return (count / maxFrequency) * HISTOGRAM_HEIGHT;
-    };
+    const axisStep = maxFrequency <= 8 ? 1 : Math.ceil(maxFrequency / 4);
+    const axisTop = Math.ceil(maxFrequency / axisStep) * axisStep;
+    const tickCount = axisTop / axisStep + 1;
+    const yAxisLabels = Array.from({ length: tickCount }, (_, i) => axisTop - i * axisStep);
+    const tickTop = (index: number) => (index * HISTOGRAM_HEIGHT) / (tickCount - 1);
 
-    // Generate y-axis labels
-    const yAxisLabels = Array.from(
-        { length: 5 },
-        (_, i) => Math.round(maxFrequency * (4 - i) / 4)
-    );
+    const getBarHeight = (count: number) => {
+        if (axisTop === 0) return 0;
+        return (count / axisTop) * HISTOGRAM_HEIGHT;
+    };
 
     return (
         <View style={styles.screen}>
@@ -419,7 +419,7 @@ export const ActivityInsightsDetail: React.FC<{
                                 {/* Y-axis labels */}
                                 <View style={styles.yAxis}>
                                     {yAxisLabels.map((label, index) => (
-                                        <Text key={index} style={[styles.yAxisLabel, {top: (index * HISTOGRAM_HEIGHT) / 4 - 8,}]}>
+                                        <Text key={index} style={[styles.yAxisLabel, {top: tickTop(index) - 8,}]}>
                                             {label}
                                         </Text>
                                     ))}
@@ -434,7 +434,7 @@ export const ActivityInsightsDetail: React.FC<{
                                             style={[
                                                 styles.gridLine,
                                                 {
-                                                    top: (index * HISTOGRAM_HEIGHT) / 4,
+                                                    top: tickTop(index),
                                                 }
                                             ]}
                                         />

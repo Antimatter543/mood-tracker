@@ -147,16 +147,16 @@ const MoodHistogram = () => {
     // Focus-aware refetch (replaces useEffect([db, refreshCount, timeframe])).
     useDataRefresh(fetchMoodData, [db, periodWindow]);
 
-    const getBarHeight = (count: number) => {
-        if (maxFrequency === 0) return 0;
-        return (count / maxFrequency) * PLOT_HEIGHT;
-    };
+    const axisStep = maxFrequency <= 8 ? 1 : Math.ceil(maxFrequency / 4);
+    const axisTop = Math.ceil(maxFrequency / axisStep) * axisStep;
+    const tickCount = axisTop / axisStep + 1;
+    const yAxisLabels = Array.from({ length: tickCount }, (_, i) => axisTop - i * axisStep);
+    const tickTop = (index: number) => (index * PLOT_HEIGHT) / (tickCount - 1);
 
-    // Generate y-axis labels
-    const yAxisLabels = Array.from(
-        { length: 5 },
-        (_, i) => Math.round(maxFrequency * (4 - i) / 4)
-    );
+    const getBarHeight = (count: number) => {
+        if (axisTop === 0) return 0;
+        return (count / axisTop) * PLOT_HEIGHT;
+    };
 
     return (
         <Card>
@@ -177,7 +177,7 @@ const MoodHistogram = () => {
                     {/* Y-axis labels */}
                     <View style={styles.yAxis}>
                         {yAxisLabels.map((label, index) => (
-                            <Text key={index} style={[styles.yAxisLabel, {top: (index * PLOT_HEIGHT) / 4 - 8,}]}>
+                            <Text key={index} style={[styles.yAxisLabel, {top: tickTop(index) - 8,}]}>
                                 {label}
                             </Text>
                         ))}
@@ -192,7 +192,7 @@ const MoodHistogram = () => {
                                 style={[
                                     styles.gridLine,
                                     {
-                                        top: (index * PLOT_HEIGHT) / 4,
+                                        top: tickTop(index),
                                     }
                                 ]}
                             />
