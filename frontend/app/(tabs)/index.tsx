@@ -11,14 +11,14 @@ import { useCallback, useState, memo, useMemo } from 'react';
 import { WEEKLY_MOOD_AVERAGES, MONTHLY_DAILY_AVERAGES, TOTAL_ENTRIES } from '@/components/visualisations/queries';
 import { isWeekEmpty } from '@/components/visualisations/chartUtils';
 import { MoodWeekChart } from '@/components/visualisations/MoodWeekChart';
-import { StatTile } from '@/components/StatTile';
+import { MonthlyOverviewCard } from '@/components/visualisations/MonthlyOverviewCard';
 import { ActivityIcon } from '@/components/activityIcon';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { useLatestRun } from '@/hooks/useLatestRun';
 import { useDateFormat } from '@/hooks/useDateFormat';
 import { startOfLocalDay, endOfLocalDay, localDateString } from '@/databases/dateHelpers';
 import { dailyAverageMap } from '@/components/visualisations/transforms/dailyAverages';
-import { todaysMoodValue, monthlyOverview, formatAverageDisplay } from '@/components/visualisations/transforms/homeSummary';
+import { todaysMoodValue, monthlyOverview } from '@/components/visualisations/transforms/homeSummary';
 import { loadStreakStats } from '@/components/visualisations/loadStreakStats';
 import ActivityExplorer from '@/components/ActivityExplorer';
 import { now } from '@/lib/clock';
@@ -173,49 +173,6 @@ const WeeklyChartCard = memo(function WeeklyChartCard({ data }: { data: (number 
         <Card>
             <Text style={styles.cardTitle}>Past 7 days</Text>
             <MoodWeekChart data={data} labels={labels} height={130} />
-        </Card>
-    );
-});
-
-// Monthly Overview Card Component — the "Overview" idiom (open StatTiles, no
-// box-inside-box). Three stats in the proven 2x2 grid (Avg / Total / Best Day),
-// the fourth cell intentionally empty.
-export const MonthlyOverviewCard = memo(function MonthlyOverviewCard({ stats, title }: {
-    title: string,
-    stats: {
-        average: number | null;
-        totalEntries: number;
-        bestDay: string;
-    }
-}) {
-    const styles = useThemedStyles(useThemeColors());
-    const { format: formatDate } = useDateFormat();
-
-    // `average` is null (not 0) when there's no data, so a real 0.0 average still
-    // shows "0.0 / 10" — see transforms/homeSummary.ts.
-    const displayAverage = formatAverageDisplay(stats.average);
-    const bestDay = (stats.bestDay && formatDate(stats.bestDay, 'mediumNoYear')) || '--';
-
-    const tiles: {
-        icon: React.ComponentProps<typeof Feather>['name'];
-        value: string;
-        label: string;
-    }[] = [
-        { icon: 'activity', value: displayAverage, label: 'Average mood' },
-        { icon: 'edit-3', value: `${stats.totalEntries}`, label: 'Total entries' },
-        { icon: 'award', value: bestDay, label: 'Best day' },
-    ];
-
-    return (
-        <Card>
-            <Text style={styles.cardTitle}>{title}</Text>
-            <View style={styles.tileGrid}>
-                {tiles.map((tile) => (
-                    <View key={tile.label} style={styles.tileCell}>
-                        <StatTile icon={tile.icon} value={tile.value} label={tile.label} />
-                    </View>
-                ))}
-            </View>
         </Card>
     );
 });
@@ -389,17 +346,6 @@ const useThemedStyles = (colors: ThemeColors) => {
             fontSize: 15,
             color: colors.text,
             fontWeight: '500',
-        },
-        // Overview 2x2 tile grid (mirrors StatSummaryCard) — open StatTiles, no
-        // box-inside-box. Each cell is 50% width; the StatTile fills it.
-        tileGrid: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-        },
-        tileCell: {
-            width: '50%',
-            paddingVertical: 12,
-            paddingHorizontal: 4,
         },
         // Recent activities: wrapping [icon-chip + name] units, no pill bubbles.
         activitiesContainer: {

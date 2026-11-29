@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { MonthlyOverviewCard } from '.';
+import { MonthlyOverviewCard, type MonthlyOverviewStats } from '@/components/visualisations/MonthlyOverviewCard';
 
 // See components/ScreenErrorFallback.tsx.
 export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorFallback';
@@ -23,11 +23,7 @@ export default function PeriodWindowScreen() {
     const { periodLabel, periodWindow, timeframe, setTimeframe, isCustom } = useTimeframe();
     const colors = useThemeColors();
     const db = useSQLiteContext();
-    const [overviewStats, setOverviewStats] = useState<{
-        average: number | null;
-        totalEntries: number;
-        bestDay: string;
-    }>({
+    const [overviewStats, setOverviewStats] = useState<MonthlyOverviewStats>({
         average: null,
         totalEntries: 0,
         bestDay: ''
