@@ -192,9 +192,7 @@ export default function InsightsScreen() {
                     const end = endOfLocalDay(periodWindow.endDay);
                     const today = localDateString(now());
                     // Health Connect cards only exist on Android behind the flag;
-                    // skip the read entirely elsewhere. Bounds are day-strings
-                    // (health_metrics.date is a local 'YYYY-MM-DD'), a wide
-                    // all-time span up to today.
+                    // skip the read entirely elsewhere.
                     const showHealth = shouldShowHealthConnect(Platform.OS);
 
                     const [
@@ -219,8 +217,9 @@ export default function InsightsScreen() {
                                 WEEKLY_MOOD_AVERAGES,
                                 [start, end]
                             ),
+                            // Bounds are day-strings (health_metrics.date is a local 'YYYY-MM-DD')
                             showHealth
-                                ? getHealthMetricsRange(db, start, end)
+                                ? getHealthMetricsRange(db, periodWindow.startDay, periodWindow.endDay)
                                 : Promise.resolve([]),
                         ]);
                     if (!active) return;
@@ -311,9 +310,19 @@ export default function InsightsScreen() {
 
     if (data && data.totalEntries === 0) {
         return (
-            <Layout>
+            <Layout useScrollView={false}>
                 {INSIGHTS_HEADER}
-                <EmptyState />
+                <View style={styles.container}>
+                    <PeriodSwipe
+                        style={styles.scrollView}
+                        contentContainerStyle={[styles.contentContainer, { flexGrow: 1 }]}
+                    >
+                        <EmptyState
+                            title={`No entries for ${periodLabel}`}
+                            subtitle="Swipe left or right to change to another time period, or start tracking your moods by clicking the + button."
+                        />
+                    </PeriodSwipe>
+                </View>
             </Layout>
         );
     }

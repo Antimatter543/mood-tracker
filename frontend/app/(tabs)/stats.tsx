@@ -21,26 +21,25 @@ import MonthOverMonthCard from '@/components/visualisations/MonthOverMonthCard';
 import PeriodSwipe from '@/components/PeriodSwipe';
 import { useThemeColors } from '@/styles/global';
 import { useTimeframe } from '@/context/TimeframeContext';
-import { startOfLocalDay } from '@/databases/dateHelpers';
 
 const StatisticsContent = () => {
   const colors = useThemeColors();
   const db = useSQLiteContext();
   const { periodLabel, periodWindow } = useTimeframe();
-  // Whole-DB empty check. `null` = still loading (render nothing to avoid a
-  // flash of empty charts before the count returns).
+  // Empty period check (count over the active window). `null` = still loading
+  // (render nothing to avoid a flash of empty charts before the count returns).
   const [hasEntries, setHasEntries] = useState<boolean | null>(null);
 
   // Focus-aware refetch: runs on every focus gain (so returning to this tab
   // always reflects entries added on other tabs — no app reopen) AND re-runs
   // while focused when refreshCount changes. The cleanup flips `active=false`
   // on blur/unmount so a late query never sets state on a backgrounded screen.
+  // periodWindow is a dependency so the check follows period swipes, not just
+  // the window from the first render.
   const loadHasEntries = useCallback(() => {
     let active = true;
     const { start, end } = periodWindow;
-    const queryStart = startOfLocalDay(start);
-    const queryEnd = startOfLocalDay(end);
-    db.getFirstAsync<{ count: number }>(TOTAL_ENTRIES_IN_RANGE, [queryStart, queryEnd])
+    db.getFirstAsync<{ count: number }>(TOTAL_ENTRIES_IN_RANGE, [start, end])
       .then((row) => {
         if (active) setHasEntries((row?.count ?? 0) > 0);
       })
@@ -52,8 +51,8 @@ const StatisticsContent = () => {
     return () => {
       active = false;
     };
-  }, [db]);
-  useDataRefresh(loadHasEntries, [db]);
+  }, [db, periodWindow]);
+  useDataRefresh(loadHasEntries, [db, periodWindow]);
 
   const styles = useMemo(
     () =>
@@ -85,14 +84,20 @@ const StatisticsContent = () => {
     return <View style={styles.container} />;
   }
 
-  // Brand-new user: one calm empty state instead of a wall of empty charts.
+  // Empty period (for a brand-new user that's also an empty database): one
+  // calm empty state instead of a wall of empty charts.
   if (!hasEntries) {
     return (
-      <EmptyState
-        icon="bar-chart-2"
-        title="No data yet"
-        subtitle="Log your mood to see your statistics. Your charts and patterns will appear here."
-      />
+      <PeriodSwipe
+        style={styles.scrollView}
+        contentContainerStyle={[styles.content, { flexGrow: 1 }]}
+      >
+        <EmptyState
+          icon="bar-chart-2"
+          title={`No entries for ${periodLabel}`}
+          subtitle="Swipe left or right to look at another period, or log your mood — your charts and patterns will appear here."
+        />
+      </PeriodSwipe>
     );
   }
 
