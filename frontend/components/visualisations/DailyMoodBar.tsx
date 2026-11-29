@@ -195,8 +195,8 @@ const DailyMoodChart = () => {
       <Card>
         <Text style={styles.title}>Average Mood by Day</Text>
         <Text style={styles.emptyText}>
-          No entries in this timeframe yet. Try a longer timeframe or add more
-          entries.
+          No entries in this time period yet. Try a longer time period or add
+          more entries.
         </Text>
       </Card>
     );
@@ -207,7 +207,7 @@ const DailyMoodChart = () => {
   return (
     <Card>
       <InfoBubble
-          text="Your average mood aggregated over each day of the week for the selected timeframe — handy for spotting patterns like a recurring midweek dip or a Saturday lift."
+          text="Your average mood aggregated over each day of the week for the selected time period — handy for spotting patterns like a recurring midweek dip or a Saturday lift."
           position="top-right"
       />
       <Text style={styles.title}>Average Mood by Day</Text>

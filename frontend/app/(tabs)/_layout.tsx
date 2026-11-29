@@ -20,11 +20,10 @@ import { reconcileReminders } from "@/lib/notifications";
 import { enabledReminders, parseReminders } from "@/lib/reminders";
 import { OverlayProvider } from "@/context/OverlayHost";
 import { buildTabBarStyle } from "@/lib/tabBarStyle";
-import { TimeframeProvider, useTimeframe } from "@/context/TimeframeContext";
+import { TimeframeProvider } from "@/context/TimeframeContext";
 import { TAB_BUTTON_TEST_IDS } from "@/lib/tabTestIds";
 import { now } from "@/lib/clock";
 import { runDailyHealthSyncIfDue } from "@/lib/healthDailySync";
-import PeriodSwipe from '@/components/PeriodSwipe';
 
 export default function RootLayout() {
     // The app-wide "a write happened → reload" trigger. It bumps the external
@@ -163,8 +162,6 @@ function TabNavigator() {
         });
     }, [colors.background]);
 
-    const { periodLabel } = useTimeframe();
-
     // Memoize the screen options to prevent unnecessary re-renders
     const screenOptions = useMemo(() => ({
         // NO navigator header on ANY tab. Every screen instead opens with the
@@ -222,25 +219,6 @@ function TabNavigator() {
                 ),
             }}
             />
-
-            <Tabs.Screen name="periodwindow" options={{
-                tabBarLabel: ({ color, focused }) => (
-                    <PeriodSwipe>
-                        <Text
-                            numberOfLines={1}
-                            adjustsFontSizeToFit
-                            minimumFontScale={0.6}
-                            style={{textAlign: 'center', fontSize: 11, fontWeight: '500', color: color, marginTop: -1, maxWidth: 110}}
-                        >{periodLabel}</Text>
-                    </PeriodSwipe>
-                ),
-                tabBarButtonTestID: TAB_BUTTON_TEST_IDS.periodwindow,
-                tabBarIcon: ({ color, focused }) => (
-                    <PeriodSwipe>
-                        <Ionicons name={focused ? 'calendar' : 'calendar-outline'} color={color} size={24} />
-                    </PeriodSwipe>
-                ),
-            }} />
 
             <Tabs.Screen name="stats" options={{
                 title: 'Statistics',

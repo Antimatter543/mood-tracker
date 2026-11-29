@@ -18,24 +18,26 @@ import MoodCalendar from '@/components/visualisations/MoodCalendar';
 import TimeOfDayChart from '@/components/visualisations/TimeOfDayChart';
 import ActivityCorrelationChart from '@/components/visualisations/ActivityCorrelationChart';
 import MonthOverMonthCard from '@/components/visualisations/MonthOverMonthCard';
+import TimeframeSelector from '@/components/TimeframeSelector';
+import PeriodNavigator from '@/components/PeriodNavigator';
 import PeriodSwipe from '@/components/PeriodSwipe';
 import { useThemeColors } from '@/styles/global';
 import { useTimeframe } from '@/context/TimeframeContext';
 
+/** Fallback used until the sticky header reports its real height via onLayout. */
+const DEFAULT_HEADER_HEIGHT = 96;
+
 const StatisticsContent = () => {
   const colors = useThemeColors();
   const db = useSQLiteContext();
-  const { periodLabel, periodWindow } = useTimeframe();
+  const { periodLabel, periodWindow, timeframe, setTimeframe, isCustom } = useTimeframe();
   // Empty period check (count over the active window). `null` = still loading
   // (render nothing to avoid a flash of empty charts before the count returns).
   const [hasEntries, setHasEntries] = useState<boolean | null>(null);
 
   // Focus-aware refetch: runs on every focus gain (so returning to this tab
-  // always reflects entries added on other tabs — no app reopen) AND re-runs
-  // while focused when refreshCount changes. The cleanup flips `active=false`
-  // on blur/unmount so a late query never sets state on a backgrounded screen.
-  // periodWindow is a dependency so the check follows period swipes, not just
-  // the window from the first render.
+  // always reflects entries added on other tabs — no app reopen) and re-runs
+  // while focused whenever the data version changes (data is written to anywhere).
   const loadHasEntries = useCallback(() => {
     let active = true;
     const { start, end } = periodWindow;
@@ -53,6 +55,17 @@ const StatisticsContent = () => {
     };
   }, [db, periodWindow]);
   useDataRefresh(loadHasEntries, [db, periodWindow]);
+  // Measure the sticky header instead of hardcoding paddingTop: 120 — the
+  // header height varies with font scaling / description length.
+  const [headerHeight, setHeaderHeight] = useState(DEFAULT_HEADER_HEIGHT);
+
+  const onHeaderLayout = useCallback(
+    (e: { nativeEvent: { layout: { height: number } } }) => {
+      const h = e.nativeEvent.layout.height;
+      if (h > 0 && Math.abs(h - headerHeight) > 1) setHeaderHeight(h);
+    },
+    [headerHeight],
+  );
 
   const styles = useMemo(
     () =>
@@ -63,20 +76,38 @@ const StatisticsContent = () => {
         scrollView: {
           flex: 1,
         },
+        stickyHeader: {
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          backgroundColor: colors.background,
+          paddingTop: 12,
+          paddingBottom: 12,
+          zIndex: 1000,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
+          shadowColor: '#000',
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.15,
+          shadowRadius: 4,
+          elevation: 6,
+          alignItems: 'center',
+        },
         content: {
           // Same gutter as the page title above it and as every scrolling
           // screen's content (Layout's scrollContent padding) — see
           // styles/layout.ts.
           paddingHorizontal: LAYOUT_CONTENT_PADDING,
           // Measured header height + a small gap, instead of a magic 120.
-          paddingTop: 12,
+          paddingTop: headerHeight + 12,
           paddingBottom: LAYOUT_FAB_CLEARANCE,
         },
         chartsContainer: {
           gap: 4,
         },
       }),
-    [colors],
+    [colors, headerHeight],
   );
 
   // Still counting — render nothing briefly to avoid flashing empty charts.
@@ -90,7 +121,9 @@ const StatisticsContent = () => {
     return (
       <PeriodSwipe
         style={styles.scrollView}
-        contentContainerStyle={[styles.content, { flexGrow: 1 }]}
+        // No sticky header in this branch, so don't reserve its height:
+        // paddingTop stays 12 instead of headerHeight + 12.
+        contentContainerStyle={[styles.content, { flexGrow: 1, paddingTop: 12 }]}
       >
         <EmptyState
           icon="bar-chart-2"
@@ -103,6 +136,22 @@ const StatisticsContent = () => {
 
   return (
     <View style={styles.container}>
+      {/* Sticky header positioned above the ScrollView */}
+      <View style={styles.stickyHeader} onLayout={onHeaderLayout}>
+        {/* No pill is lit under a custom range: `timeframe` still reports a
+            LENGTH-equivalent preset for the charts' bucketing (see
+            TimeframeContext), and lighting that pill would claim the user picked
+            it. Tapping any pill clears the range. */}
+        <TimeframeSelector
+          selectedTimeframe={isCustom ? null : timeframe}
+          onTimeframeChange={setTimeframe}
+        />
+        {/* Steps through periods of the selected length. Replaces the old
+            static "Past month" line — that text couldn't stay truthful once the
+            user can page backwards, so the header now shows the real range. */}
+        <PeriodNavigator />
+      </View>
+
       {/* The charts scroll vertically and PAGE horizontally: a swipe right steps
           to the previous period, left to the next — the same two moves as the
           chevrons above, which stay the accessible path. Deliberately wraps only

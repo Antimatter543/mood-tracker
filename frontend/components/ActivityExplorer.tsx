@@ -96,7 +96,7 @@ export const ActivityExplorer: React.FC = () => {
                 <Text style={styles.title}>Explore your activities</Text>
                 <Text style={styles.subtitle}>
                     Shows activity data for {periodLabel}. You can change the period by swiping left or right
-                    and on the Time period tab. Open any activity to see its mood pattern, variability, and
+                    or from the Statistics tab. Open any activity to see its mood pattern, variability, and
                     what you pair it with.
                 </Text>
 

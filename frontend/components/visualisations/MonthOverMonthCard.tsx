@@ -178,7 +178,7 @@ const MonthOverMonthCard = () => {
         <Feather name="calendar" size={18} color={colors.accent} />
         <Text style={styles.title}>Month over Month</Text>
       </View>
-      <Text style={styles.subtitle}>Calendar months — ending month from the timeframe</Text>
+      <Text style={styles.subtitle}>Calendar months — ending month from the time period</Text>
 
       <View style={styles.columns}>
         <View style={styles.column}>
