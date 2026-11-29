@@ -176,7 +176,7 @@ const MoodChart: React.FC<{
                         fillOpacity={0.4}
                     />
                     {gridLines.map((g) => (
-                        <Line
+                        <Line key={`gridline-${g}`}
                             x1={CHART_INSET.left}
                             y1={yFor(g)}
                             x2={plotRight}
@@ -213,7 +213,7 @@ const MoodChart: React.FC<{
                         4
                     </SvgText>
                     {gridLines.map((g) => (
-                        <SvgText
+                        <SvgText key={`grid-label-${g}`}
                             x={0} y={yFor(g) + 4} fill={colors.textSecondary} fontSize={11}
                         >{g}</SvgText>
                     ))}

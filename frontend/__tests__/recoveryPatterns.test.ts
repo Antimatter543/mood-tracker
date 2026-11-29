@@ -318,6 +318,20 @@ describe('analyseRecoveryPatterns', () => {
 
     expect(r.currentEpisode).toBeNull();
   });
+
+  it('counts a low entry late on the last day even when endDate is a UTC instant', () => {
+    const endOfLastDayUtc = '2025-06-10T14:00:00.000Z'; // 2025-06-10 23:59:59.999 in Brisbane
+    const r = analyseRecoveryPatterns(
+      series(
+        ['2025-06-09T09:00:00', 7],
+        ['2025-06-10T20:00:00', 3], // low, late on the last day
+      ),
+      endOfLastDayUtc
+    );
+    expect(r.currentEpisode).not.toBeNull();
+    expect(r.currentEpisode!.startDate).toBe('2025-06-10T20:00:00');
+    expect(r.episodeCount).toBe(1);
+  });
 });
 
 // Rows with activities attached: [date, mood, activities].

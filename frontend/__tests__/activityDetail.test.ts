@@ -240,6 +240,36 @@ describe('activityMoodImpact', () => {
         expect(() => activityMoodImpact(1, [], MIN_SAMPLES, true)).not.toThrow();
         expect(activityMoodImpact(1, []).withAvg).toBeNull();
     });
+
+    it('delta is calculated from the rounded averages, with enough decimals', () => {
+        // withAvg 6.25, withoutAvg 5.04: printed 6.3/5.0, so delta = round1(6.3 - 5.0) = +1.3.
+        const all = [
+            // 4 "with" days averaging 6.25 (6+6+6+7 = 25)
+            at('2026-04-01', 6, 1),
+            at('2026-04-02', 6, 1),
+            at('2026-04-03', 6, 1),
+            at('2026-04-04', 7, 1),
+            // 25 "without" days averaging 5.04 (24×5 + 6 = 126)
+            ...Array.from({ length: 25 }, (_, i) =>
+                at(`2026-05-${String(i + 1).padStart(2, '0')}`, i === 24 ? 6 : 5)),
+        ];
+        const r = activityMoodImpact(1, all);
+        expect(r.withAvg).toBe(6.3);
+        expect(r.withoutAvg).toBe(5.0);
+        expect(r.delta).toBe(1.3);
+    });
+
+    it('skips null rows without throwing', () => {
+        const all = [
+            null as any,
+            at('2026-06-01', 8, 1),
+            at('2026-06-02', 4),
+        ];
+        let r: ReturnType<typeof activityMoodImpact>;
+        expect(() => (r = activityMoodImpact(1, all))).not.toThrow();
+        expect(r!.withAvg).toBe(8);
+        expect(r!.withoutAvg).toBe(4);
+    });
 });
 
 describe('moodTrendForActivity', () => {

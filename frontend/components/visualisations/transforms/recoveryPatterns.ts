@@ -149,6 +149,8 @@ export const analyseRecoveryPatterns = (
             dipDates.add(localDateString(entry.date));
     });
 
+    const endDay = endDate ? localDateString(endDate) : null;
+
     const processEntry = (entry: MoodActivityRow) => {
         if (!currentEp) return;
 
@@ -212,7 +214,7 @@ export const analyseRecoveryPatterns = (
 
         const mood = entry.mood;
 
-        if (endDate && entry.date > endDate && !currentEp)
+        if (endDay && localDay > endDay && !currentEp)
             break;
 
         if (!currentEp && mood <= DIP_THRESHOLD) {

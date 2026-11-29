@@ -225,10 +225,8 @@ export type ActivityMoodImpact = {
 /**
  * Compare mood on this activity's vs otherwise.
  *
- * `allEntries` = every entry, day-keyed via localDateString;
- * we average the per-day averages (so a day with many entries counts once, matching
- * activityCorrelation). "without" days are the local days present in the data
- * that this activity was NOT on.
+ * `allEntries` = every entry, day-keyed via localDateString. Impact is calculated based
+ * on daily averages, calculated in `aggregateActivityCorrelation`.
  */
 export const activityMoodImpact = (
     activityId: number | null,
@@ -237,9 +235,11 @@ export const activityMoodImpact = (
     carryover: boolean = false,
     windowStart: string | undefined = undefined,
 ): ActivityMoodImpact => {
-    const filteredEntries = allEntries.map((r) =>
-        (r.activity_id != activityId ?
-            {...r, activity_id: null, activity_name: null} : r));
+    const filteredEntries = (allEntries ?? [])
+        .filter(Boolean)
+        .map((r) =>
+            (r.activity_id != activityId ?
+                {...r, activity_id: null, activity_name: null} : r));
 
     const correlations = aggregateActivityCorrelation(filteredEntries, { carryover, windowStart })
     if (correlations.length == 0)
@@ -250,14 +250,16 @@ export const activityMoodImpact = (
         };
 
     const corr = correlations[0];
-    const delta = corr.avg_with !== null && corr.avg_without !== null
-        ? round1(corr.avg_with - corr.avg_without) : null;
+    const withAvg = corr.avg_with !== null ? round1(corr.avg_with) : null;
+    const withoutAvg = corr.avg_without !== null ? round1(corr.avg_without) : null;
+    const delta = withAvg !== null && withoutAvg !== null
+        ? round1(withAvg - withoutAvg) : null;
     const meaningful = corr.count_with >= minSamples && corr.count_without >= minSamples
 
     return {
-        withAvg: corr.avg_with,
-        withoutAvg: corr.avg_without,
-        delta: delta,
+        withAvg,
+        withoutAvg,
+        delta,
         withCount: corr.count_with,
         withoutCount: corr.count_without,
         isMeaningful: meaningful,
