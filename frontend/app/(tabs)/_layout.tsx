@@ -226,7 +226,12 @@ function TabNavigator() {
             <Tabs.Screen name="periodwindow" options={{
                 tabBarLabel: ({ color, focused }) => (
                     <PeriodSwipe>
-                        <Text style={{textAlign: 'center', fontSize: 11, fontWeight: 500, color: color, marginTop: -1,}}>{periodLabel}</Text>
+                        <Text
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.6}
+                            style={{textAlign: 'center', fontSize: 11, fontWeight: '500', color: color, marginTop: -1, maxWidth: 110}}
+                        >{periodLabel}</Text>
                     </PeriodSwipe>
                 ),
                 tabBarButtonTestID: TAB_BUTTON_TEST_IDS.periodwindow,
