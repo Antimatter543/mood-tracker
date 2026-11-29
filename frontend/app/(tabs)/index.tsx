@@ -47,6 +47,8 @@ type RecentActivity = {
     name: string;
     icon_name: string;
     icon_family: IconFamilyType;
+    group_id: number;
+    position: number;
 };
 
 
@@ -216,7 +218,7 @@ const RecentActivitiesCard = memo(function RecentActivitiesCard({ activities }: 
                 {activities.map((activity, index) => (
                     <Pressable
                         key={'button-' + activity.id}
-                        onPress={() => setSelected({...activity, group_id: 0, position: 0})}
+                        onPress={() => setSelected(activity)}
                         style={({ pressed }) => [pressed && styles.activityPressed]}
                         accessibilityRole="button"
                         accessibilityLabel={`Open ${activity.name} insights`}
@@ -445,10 +447,12 @@ export default function Home() {
                         name: string;
                         icon_name: string;
                         icon_family: IconFamilyType;
+                        group_id: number;
+                        position: number;
                         count: number;
                     }>(
                         `
-                        SELECT a.id, a.name, a.icon_name, a.icon_family, COUNT(*) as count
+                        SELECT a.id, a.name, a.icon_name, a.icon_family, a.group_id, a.position, COUNT(*) as count
                         FROM activities a
                         JOIN entry_activities ea ON ea.activity_id = a.id
                         JOIN entries e ON e.id = ea.entry_id
@@ -491,6 +495,8 @@ export default function Home() {
                         name: a.name,
                         icon_name: a.icon_name,
                         icon_family: a.icon_family,
+                        group_id: a.group_id,
+                        position: a.position,
                     }))
                 );
 
