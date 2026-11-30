@@ -5,6 +5,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 
 import { ThemeColors, useThemeColors } from '@/styles/global';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
+import { useLatestRun } from '@/hooks/useLatestRun';
 import { Card } from '@/components/Card';
 import { ActivityIcon } from '@/components/activityIcon';
 import { Activity, ActivityGroup } from '@/components/types';
@@ -48,31 +49,28 @@ export const ActivityExplorer: React.FC = () => {
     const { periodLabel, periodWindow } = useTimeframe();
     const [groups, setGroups] = useState<ActivityGroup[] | null>(null);
     const [addActivityVisible, setAddActivityVisible] = useState(false);
+    const { begin: beginLoad, isLatest: isLatestLoad } = useLatestRun();
 
-    const load = useCallback(() => {
-        let active = true;
-        (async () => {
-            try {
-                const [activities, countRows, groups] = await Promise.all([
-                    getActivities(db),
-                    db.getAllAsync<{ activity_id: number; n: number }>(
-                        ACTIVITY_ENTRY_COUNTS_IN_RANGE,
-                        [periodWindow.start, periodWindow.end]
-                    ),
-                    getActivityGroups(db),
-                ]);
-                if (active) {
-                    setGroups(groups);
-                    setItems(withEntryCounts(activities, groups, countRows));
-                }
-            } catch (e) {
-                console.error('Error loading activity explorer:', e);
-                if (active) setItems([]);
-            }
-        })();
-        return () => {
-            active = false;
-        };
+    const load = useCallback(async () => {
+        const runId = beginLoad();
+        try {
+            const [activities, countRows, groups] = await Promise.all([
+                getActivities(db),
+                db.getAllAsync<{ activity_id: number; n: number }>(
+                    ACTIVITY_ENTRY_COUNTS_IN_RANGE,
+                    [periodWindow.start, periodWindow.end]
+                ),
+                getActivityGroups(db),
+            ]);
+
+            if (!isLatestLoad(runId)) return;
+
+            setGroups(groups);
+            setItems(withEntryCounts(activities, groups, countRows));
+        } catch (e) {
+            console.error('Error loading activity explorer:', e);
+            if (isLatestLoad(runId)) setItems([]);
+        }
     }, [db, periodWindow]);
     useDataRefresh(load, [db, periodWindow]);
 
