@@ -17,7 +17,7 @@ import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { Card } from '@/components/Card';
 import { ActivityIcon } from '@/components/activityIcon';
 import { Activity, ActivityGroup } from '@/components/types';
-import { moodColor, lowMoodColor, mirroredMoodColor } from '@/components/timeline/moodColor';
+import { moodColor, lowMoodColor, mirroredMoodColor, moodBarColor } from '@/components/timeline/moodColor';
 import PeriodSwipe from '@/components/PeriodSwipe';
 import {
     ENTRIES_FOR_ACTIVITY_IN_RANGE,
@@ -85,7 +85,7 @@ export const ActivityInsightsDetail: React.FC<{
     onClose: () => void;
 }> = ({ activity, onClose }) => {
     const colors = useThemeColors();
-    const styles = useMemo(() => makeStyles(colors), [colors]);
+    const styles = useThemedStyles(colors);
     const insets = useSafeAreaInsets();
     const db = useSQLiteContext();
     const [data, setData] = useState<DetailData | null>(null);
@@ -372,14 +372,14 @@ export const ActivityInsightsDetail: React.FC<{
                                     <CompareBar
                                         label="With"
                                         value={imp.withAvg}
-                                        fill={colors.accent}
+                                        fill={moodColor(imp.withAvg + 0.5, colors.accent, colors.overlays.tag)}
                                         styles={styles}
                                         colors={colors}
                                     />
                                     <CompareBar
                                         label="Without"
                                         value={imp.withoutAvg}
-                                        fill={colors.textSecondary}
+                                        fill={moodColor(imp.withAvg + 0.5, colors.textSecondary, colors.overlays.tag)}
                                         styles={styles}
                                         colors={colors}
                                     />
@@ -450,6 +450,12 @@ export const ActivityInsightsDetail: React.FC<{
                                                         styles.bar,
                                                         {
                                                             height: getBarHeight(count),
+                                                            backgroundColor: moodBarColor(
+                                                                index + 0.5,
+                                                                colors.accent,
+                                                                colors.overlays.tag,
+                                                                colors.cardBackground
+                                                            ),
                                                         }
                                                     ]}
                                                 />
@@ -811,7 +817,8 @@ const useThemedStyles = (colors: ThemeColors) => useMemo(() =>
             left: 0,
             right: 0,
             height: 1,
-            backgroundColor: colors.overlays.tag,
+            backgroundColor: colors.grid,
+            opacity: 0.8,
         },
         barsContainer: {
             flex: 1,
@@ -834,7 +841,7 @@ const useThemedStyles = (colors: ThemeColors) => useMemo(() =>
         freqLabel: {
             position: 'absolute',
             top: -20,
-            color: colors.textSecondary,
+            color: colors.text,
             fontSize: 10,
         },
         xAxisContainer: {

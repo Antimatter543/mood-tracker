@@ -86,7 +86,7 @@ const MoodHistogram = () => {
         freqLabel: {
             position: 'absolute',
             top: -20,
-            color: colors.textSecondary,
+            color: colors.text,
             fontSize: 10,
         },
         xAxisContainer: {
