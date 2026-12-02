@@ -17,7 +17,7 @@ import { findNodes } from '@/testing/rntl';
 
 const store = SecureStore as unknown as { __reset: () => void };
 
-type S = { distress_wipe_scope: string; theme: string; theme_mode: string };
+type S = { distress_wipe_scope: string; backup_made_at: string; theme: string; theme_mode: string };
 const mockUpdateSetting = jest.fn();
 let mockSettingsState: S;
 let mockSetSettings: (s: S) => void;
@@ -67,6 +67,8 @@ const openDetails = async (view: View) => {
 function Harness({ initial }: { initial: Partial<S> }) {
     const [s, setS] = useState<S>({
         distress_wipe_scope: 'private',
+        // A backup was made here (the SoulSync PIN needs one; see its own tests).
+        backup_made_at: '2026-11-01T09:00:00.000Z',
         theme: 'dark',
         theme_mode: 'dark',
         ...initial,
@@ -130,6 +132,18 @@ describe('AppLockSection', () => {
         const view = await renderCard({});
         expect(view.getByText(APP_LOCK_COPY.methods.pin.detail)).toBeTruthy();
         expect(APP_LOCK_COPY.methods.pin.detail).toMatch(/optional distress PIN/);
+    });
+
+    it('without a backup on this phone the SoulSync PIN cannot be chosen, and the card says why', async () => {
+        const view = await renderCard({ backup_made_at: '' });
+        expect(view.getByTestId('app-lock-backup-first').props.children).toBe(APP_LOCK_COPY.backupFirst);
+        await fireEvent.press(view.getByTestId('app-lock-method-pin'));
+        expect(alertSpy).toHaveBeenCalledWith(APP_LOCK_COPY.backupFirstTitle, APP_LOCK_COPY.backupFirstMessage);
+        expect(view.queryByTestId('pin-setup')).toBeNull();
+        expect((await lockNow()).method).toBe('off');
+        // Phone unlock needs no backup: the phone's own unlock has its own recovery.
+        await fireEvent.press(view.getByTestId('app-lock-method-device'));
+        await waitFor(async () => expect((await lockNow()).method).toBe('device'));
     });
 
     it('SoulSync PIN asks for a PIN twice, stores it, and only then turns on', async () => {

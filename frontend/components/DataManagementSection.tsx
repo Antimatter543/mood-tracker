@@ -4,6 +4,8 @@ import { View, Text, StyleSheet, Pressable, Alert, ActivityIndicator, Switch } f
 import { useThemeColors } from '@/styles/global';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useDataContext } from '@/context/DataContext';
+import { useSettings } from '@/context/SettingsContext';
+import { now } from '@/lib/clock';
 import Feather from '@expo/vector-icons/Feather';
 import {
   exportDatabaseData,
@@ -28,6 +30,15 @@ export const DataManagementSection = () => {
   const colors = useThemeColors();
   const db = useSQLiteContext();
   const { refetchEntries } = useDataContext();
+  const { updateSetting } = useSettings();
+  /** A backup was made or restored here: the SoulSync PIN may be chosen (components/AppLockSection.tsx). */
+  const markBackup = async () => {
+    try {
+      await updateSetting('backup_made_at', now().toISOString());
+    } catch {
+      // only gates the PIN option; never fail the backup over it
+    }
+  };
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const busy = isExporting || isImporting;
@@ -48,6 +59,7 @@ export const DataManagementSection = () => {
       const result = await exportDatabaseData(db);
 
       if (result.success) {
+        await markBackup();
         Alert.alert('Backup ready', 'Choose where to save it — Google Drive, your device, or send it anywhere.');
       } else if (!encryption.handleExportFailure(result)) {
         Alert.alert('Backup Failed', result.message);
@@ -101,6 +113,7 @@ export const DataManagementSection = () => {
       });
 
       if (result.success) {
+        if (result.restoredBackup) await markBackup();
         refetchEntries(); // Refresh the app's data
         // Restored with a typed password on a phone without encryption:
         // offer to keep encrypting new backups with it.

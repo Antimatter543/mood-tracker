@@ -97,6 +97,7 @@ const baseSettings: Settings = {
     date_format: 'system',
     reminders: '[]',
     distress_wipe_scope: 'private',
+    backup_made_at: '',
 };
 
 // The shared builder's defaults are a fresh reminder (empty label, 20:00); this

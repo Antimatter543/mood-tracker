@@ -72,6 +72,7 @@
       "./plugins/withReleaseAbis",
       "react-native-health-connect",
       "./plugins/withHealthConnect.js",
+      "./plugins/withTrustedTimeData.js",
       "expo-image",
       "expo-secure-store",
       [

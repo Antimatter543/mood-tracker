@@ -44,6 +44,7 @@ const baseSettings: Settings = {
     date_format: 'system',
     reminders: '[]',
     distress_wipe_scope: 'private',
+    backup_made_at: '',
 };
 
 const renderSettings = () =>

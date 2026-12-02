@@ -8,7 +8,9 @@
  *
  *   - Phone unlock: switching to it needs one successful system prompt, so
  *     nobody ends up behind a prompt they cannot pass.
- *   - SoulSync PIN: choose a PIN (typed twice). "Change PIN" under the options.
+ *   - SoulSync PIN: needs a backup made or restored on this phone first
+ *     (settings `backup_made_at`): there is no forgot-PIN and the distress PIN
+ *     erases, so a backup is the only way back. Then choose a PIN (typed twice). "Change PIN" under the options.
  *     Only this method offers the distress PIN: a short confirmation that asks
  *     for a backup, then a second PIN that must differ. "Technical details"
  *     (components/DistressDetailsDialog.tsx) holds what it erases.
@@ -56,6 +58,7 @@ export function AppLockSection() {
 
     const method: AppLockMethod = lock?.method ?? 'off';
     const distressOn = method === 'pin' && !!lock?.distress;
+    const hasBackup = !!settings.backup_made_at;
 
     const styles = useMemo(() => StyleSheet.create({
         section: {
@@ -102,6 +105,11 @@ export function AppLockSection() {
     const onSelectMethod = async (next: AppLockMethod) => {
         if (busy || next === method) return;
         if (next === 'pin') {
+            // No forgot-PIN, and the distress PIN erases: a backup must exist first.
+            if (!hasBackup) {
+                Alert.alert(APP_LOCK_COPY.backupFirstTitle, APP_LOCK_COPY.backupFirstMessage);
+                return;
+            }
             setSetup('app');
             return;
         }
@@ -181,6 +189,11 @@ export function AppLockSection() {
                             <View style={styles.optionText}>
                                 <Text style={styles.label}>{copy.label}</Text>
                                 {copy.detail ? <Text style={styles.description}>{copy.detail}</Text> : null}
+                                {option === 'pin' && !hasBackup && method !== 'pin' ? (
+                                    <Text style={styles.description} testID="app-lock-backup-first">
+                                        {APP_LOCK_COPY.backupFirst}
+                                    </Text>
+                                ) : null}
                             </View>
                         </Pressable>
                     );

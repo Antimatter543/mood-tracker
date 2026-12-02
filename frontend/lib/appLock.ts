@@ -28,6 +28,11 @@ export const APP_LOCK_COPY = {
         device: { label: 'Phone unlock', detail: "Fingerprint, face or your phone's screen lock." },
         pin: { label: 'SoulSync PIN', detail: 'A PIN only for SoulSync, with an optional distress PIN.' },
     } satisfies Record<AppLockMethod, { label: string; detail: string }>,
+    backupFirst: 'Needs a backup on this phone first.',
+    backupFirstTitle: 'Make a backup first',
+    backupFirstMessage:
+        "A forgotten SoulSync PIN can't be reset, and the distress PIN erases your notes, so a backup is the " +
+        'only way back. Make a backup (or restore one) under Data Management, then choose the PIN.',
     noDeviceLockTitle: 'No screen lock',
     noDeviceLock: 'Set a screen lock in your phone settings first.',
     confirmDevicePrompt: 'Unlock SoulSync',

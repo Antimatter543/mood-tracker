@@ -53,7 +53,11 @@ jest.mock('@/databases/distressWipe', () => ({
 
 // The internet time (lib/trustedTime.ts): offline unless a test sets it.
 let mockTrustedNow: number | null = null;
-jest.mock('@/lib/trustedTime', () => ({ fetchTrustedTime: async () => mockTrustedNow }));
+jest.mock('@/lib/trustedTime', () => ({
+    ...jest.requireActual('@/lib/trustedTime'),
+    fetchTrustedTime: async () =>
+        mockTrustedNow === null ? { ok: false, reason: 'unreachable' } : { ok: true, ms: mockTrustedNow },
+}));
 
 jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => ({ mock: 'db' }) }));
 
@@ -80,7 +84,8 @@ import {
     setDistressPin,
     writeFailures,
 } from '@/lib/pinStore';
-import { OFFLINE_WAIT_MESSAGE, VERIFIED_TIME_FROM } from '@/lib/pinLock';
+import { VERIFIED_TIME_FROM } from '@/lib/pinLock';
+import { UNREADABLE_COPY } from '@/components/LockScreen';
 import { freezeNow, unfreezeNow } from '@/testing/clock';
 
 // Each unlock waits out the real minimum "Unlocking…" time (MIN_UNLOCK_MS).
@@ -232,9 +237,24 @@ describe('app lock gate (PIN)', () => {
         const view = await renderGate();
         await act(async () => {});
         expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+        // It says what is wrong instead of offering a pad that answers "Wrong PIN".
+        expect(view.getByTestId('app-lock-unreadable').props.children).toBe(UNREADABLE_COPY);
+        expect(view.queryByTestId('pin-key-1')).toBeNull();
+        expect((await readFailures()).failures).toBe(0);
+        // Try again once the storage reads again: the normal lock screen is back.
+        store.__reset();
+        await setAppPin('2468');
+        await fireEvent.press(view.getByTestId('app-lock-retry'));
+        await waitFor(() => expect(view.getByTestId('pin-key-1')).toBeTruthy());
         await typePin(view, '2468');
-        await act(async () => {});
-        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+        await unlocked(view);
+    });
+
+    it('below the internet-only threshold, a failed internet time is said under the wait', async () => {
+        const view = await renderGate();
+        for (let i = 0; i < FREE_ATTEMPTS; i++) await typePin(view, '1111');
+        await waitFor(() => expect(view.getByTestId('app-lock-note').props.children)
+            .toMatch(/Timed by this phone's clock: Couldn't reach the time server/));
     });
 
     it('no lock record (e.g. the database restored on a new phone): the lock is off', async () => {
@@ -478,9 +498,9 @@ describe('the wait after wrong PINs is timed by the internet, not the phone cloc
         freezeNow(T0);
         await writeFailures({ failures: VERIFIED_TIME_FROM, lastFailureAt: T0.getTime() - 7 * 24 * 3600_000, trustedAt: null });
         const view = await renderGate();
-        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toBe(OFFLINE_WAIT_MESSAGE));
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toMatch(/needs the time from the internet.*Couldn't reach the time server/));
         await typePin(view, '2468');
-        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toBe(OFFLINE_WAIT_MESSAGE));
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toMatch(/needs the time from the internet.*Couldn't reach the time server/));
         expect(view.getByTestId('app-lock-screen')).toBeTruthy();
 
         // Online again: the wait starts at the first internet time seen.
@@ -516,7 +536,7 @@ describe('the wait after wrong PINs is timed by the internet, not the phone cloc
     });
 
     it('no internet request at all while no wait is due', async () => {
-        const spy = jest.fn(async () => null);
+        const spy = jest.fn(async () => ({ ok: false, reason: 'unreachable' }));
         jest.requireMock('@/lib/trustedTime').fetchTrustedTime = spy;
         const view = await renderGate();
         await typePin(view, '1111');

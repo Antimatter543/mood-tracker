@@ -97,6 +97,18 @@ export const SETTINGS_REGISTRY = {
         label: 'Reminders',
         description: 'Times you want to be nudged to log your mood',
     },
+    backup_made_at: {
+        key: 'backup_made_at',
+        // When a SoulSync backup was last made or restored on THIS phone (ISO,
+        // '' = never). SoulSync's own PIN needs one first: there is no way to
+        // reset a forgotten PIN, and the distress PIN erases notes, so a backup
+        // is the only way back (components/AppLockSection.tsx). Set by
+        // components/DataManagementSection.tsx. Device-only.
+        default: '',
+        type: 'text',
+        label: 'Last backup',
+        description: 'When a backup was last made or restored on this phone',
+    },
     distress_wipe_scope: {
         key: 'distress_wipe_scope',
         // What the distress PIN erases: 'private' (default) or 'everything',
@@ -118,6 +130,7 @@ export const SETTINGS_REGISTRY = {
  * written into backups either: a backup file shows nothing about the lock.
  */
 export const DEVICE_ONLY_SETTING_KEYS: readonly string[] = [
+    'backup_made_at',
     'distress_wipe_scope',
     // databases/distressWipe.ts DISTRESS_CLEANUP_KEY: a wipe's unfinished file cleanup.
     'distress_cleanup_pending',
@@ -133,6 +146,7 @@ export type SettingValues = {
     activity_carryover: boolean;
     date_format: DateFormatPref;  // 'system' | 'mdy' | 'dmy' | 'ymd', see lib/dateFormat.ts
     reminders: string;  // JSON-encoded Reminder[] — parse with lib/reminders.parseReminders
+    backup_made_at: string;  // ISO time of the last backup made or restored here, '' = never
     distress_wipe_scope: DistressMode;  // 'private' | 'everything', see lib/distressScope.ts
 };
 

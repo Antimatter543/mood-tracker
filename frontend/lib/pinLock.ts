@@ -110,7 +110,21 @@ export function remainingWaitMs(state: { failures: number; lastFailureAt: number
     return Math.max(0, Math.min(state.lastFailureAt, nowMs) + wait - nowMs);
 }
 
-export const OFFLINE_WAIT_MESSAGE = 'Too many wrong PINs. Connect to the internet to try again.';
+/**
+ * Lock-screen text when the internet time is required but could not be had:
+ * what is needed, why, and what went wrong (`detail`, lib/trustedTime.ts).
+ */
+export function timeNeededMessage(detail: string): string {
+    return (
+        "Too many wrong PINs. To let you try again, SoulSync needs the time from the internet, " +
+        "so that changing the phone's clock can't skip the wait. " + detail
+    );
+}
+
+/** Appended to a wait timed by the phone's clock because the internet time failed. */
+export function phoneClockNote(detail: string): string {
+    return `Timed by this phone's clock: ${detail}`;
+}
 
 /** The countdown on the lock screen moves in steps of this many seconds. */
 export const WAIT_STEP_S = 5;

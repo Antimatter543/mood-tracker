@@ -31,9 +31,10 @@ jest.mock('@/context/SettingsContext', () => ({
       date_format: 'system',
       reminders: '[]',
     } as Settings,
-    updateSetting: jest.fn(),
+    updateSetting: (k: string, v: unknown) => mockUpdateSetting(k, v),
   }),
 }));
+const mockUpdateSetting = jest.fn(async (_k: string, _v: unknown) => {});
 const mockRefetchEntries = jest.fn();
 jest.mock('@/context/DataContext', () => ({
   useDataContext: () => ({ refetchEntries: mockRefetchEntries }),
@@ -101,6 +102,8 @@ it('Restore with a Daylio backup previews it, then adds it on "Import"', async (
   expect(alerts).toHaveBeenCalledWith('Import from Daylio', describeDaylioImport(SUMMARY), expect.any(Array), expect.any(Object));
   expect(alerts.mock.calls.map(c => c[0])).not.toContain('Import Data');
   expect(mockRefetchEntries).toHaveBeenCalled();
+  // Another app's data added is not a SoulSync backup: the PIN still needs one.
+  expect(mockUpdateSetting).not.toHaveBeenCalledWith('backup_made_at', expect.anything());
 });
 
 it('"Cancel" on the Daylio preview is quiet', async () => {
@@ -117,7 +120,9 @@ it('"Cancel" on the Daylio preview is quiet', async () => {
 
 it('Restore with a SoulSync backup asks the "replace your data" question', async () => {
   mockImport.mockImplementation(async ({ confirmRestore }) =>
-    (await confirmRestore()) ? { success: true, message: 'Data imported successfully.' } : { success: false, message: 'Import cancelled' }
+    (await confirmRestore())
+      ? { success: true, restoredBackup: true, message: 'Data imported successfully.' }
+      : { success: false, message: 'Import cancelled' }
   );
   const alerts = alertPressing('Continue');
   await renderSection();
@@ -126,6 +131,8 @@ it('Restore with a SoulSync backup asks the "replace your data" question', async
 
   await waitFor(() => expect(alerts).toHaveBeenCalledWith('Success', 'Data imported successfully.'));
   expect(alerts).toHaveBeenCalledWith('Import Data', expect.stringMatching(/replace your current data/), expect.any(Array), expect.any(Object));
+  // A restored SoulSync backup counts as a backup on this phone (the SoulSync PIN needs one).
+  expect(mockUpdateSetting).toHaveBeenCalledWith('backup_made_at', expect.stringMatching(/^\d{4}-\d\d-\d\dT/));
 });
 
 it('reports a file it cannot restore', async () => {

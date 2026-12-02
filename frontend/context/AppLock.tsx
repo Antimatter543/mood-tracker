@@ -10,8 +10,9 @@ import { LockScreen } from '@/components/LockScreen';
 import {
     MAX_COOLDOWN_MS,
     MIN_UNLOCK_MS,
-    OFFLINE_WAIT_MESSAGE,
     WaitStatus,
+    phoneClockNote,
+    timeNeededMessage,
     cooldownMs,
     shouldLockOnAppStateChange,
     waitMessage,
@@ -27,7 +28,7 @@ import {
     readLock,
     writeFailures,
 } from '@/lib/pinStore';
-import { fetchTrustedTime } from '@/lib/trustedTime';
+import { TIME_FAILURE_COPY, TimeFailure, fetchTrustedTime } from '@/lib/trustedTime';
 import { runDistressCleanup, runDistressWipe } from '@/databases/distressWipe';
 import { parseDistressMode, scopeFor } from '@/lib/distressScope';
 import { APP_LOCK_COPY } from '@/lib/appLock';
@@ -143,15 +144,25 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
         setLock(await readLock());
     }, []);
 
-    /** Show a wait (or the offline notice) on the lock screen. */
-    const showWait = useCallback((status: WaitStatus) => {
+    // Why the internet time failed, if it did: said on the lock screen, never hidden.
+    const [timeFailure, setTimeFailure] = useState<TimeFailure | null>(null);
+
+    /** Show a wait (or why no PIN can be tried) on the lock screen. */
+    const showWait = useCallback((status: WaitStatus, failure: TimeFailure | null) => {
+        setTimeFailure(failure);
         if (status.kind === 'wait') {
             setWaitUntil(now().getTime() + status.ms);
             setMessage(waitMessage(status.ms));
         } else if (status.kind === 'offline') {
             setWaitUntil(0);
-            setMessage(OFFLINE_WAIT_MESSAGE);
+            setMessage(timeNeededMessage(TIME_FAILURE_COPY[failure ?? 'unreachable']));
         }
+    }, []);
+
+    /** The internet time as ms, plus why it failed (null when it did not). */
+    const trustedNow = useCallback(async (): Promise<{ ms: number | null; failure: TimeFailure | null }> => {
+        const t = await fetchTrustedTime();
+        return t.ok ? { ms: t.ms, failure: null } : { ms: null, failure: t.reason };
     }, []);
 
     /**
@@ -159,16 +170,20 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
      * due (lib/pinLock.ts). The first internet time seen starts the wait's
      * trusted clock.
      */
-    const currentWait = useCallback(async (): Promise<{ state: FailureState; status: WaitStatus }> => {
+    const currentWait = useCallback(async (): Promise<{
+        state: FailureState;
+        status: WaitStatus;
+        failure: TimeFailure | null;
+    }> => {
         let state = await readFailures();
-        if (!cooldownMs(state.failures)) return { state, status: { kind: 'none' } };
-        const trusted = await fetchTrustedTime();
-        if (trusted !== null && state.trustedAt === null) {
-            state = { ...state, trustedAt: trusted };
+        if (!cooldownMs(state.failures)) return { state, status: { kind: 'none' }, failure: null };
+        const { ms, failure } = await trustedNow();
+        if (ms !== null && state.trustedAt === null) {
+            state = { ...state, trustedAt: ms };
             await writeFailures(state);
         }
-        return { state, status: waitStatus(state, now().getTime(), trusted) };
-    }, []);
+        return { state, status: waitStatus(state, now().getTime(), ms), failure };
+    }, [trustedNow]);
 
     // Cold start: read the lock, then lock or open, and restore a running wait.
     useEffect(() => {
@@ -188,8 +203,9 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
                 }
                 return;
             }
-            const { status } = await currentWait();
-            if (alive) showWait(status);
+            if (state.unreadable) return;
+            const { status, failure } = await currentWait();
+            if (alive) showWait(status, failure);
         });
         return () => {
             alive = false;
@@ -291,20 +307,28 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
             // The countdown on screen follows the phone's clock; this is the real check.
             const before = await currentWait();
             if (before.status.kind !== 'none') {
-                showWait(before.status);
+                showWait(before.status, before.failure);
                 setPin('');
                 return;
             }
             const result = await checkPin(typed);
+            if (result === 'unreadable') {
+                // Not a wrong PIN: nothing is counted, the lock screen says what is wrong.
+                await reloadLock();
+                setPin('');
+                return;
+            }
             if (result === 'wrong') {
                 const failures = before.state.failures + 1;
                 // A wait starts with this wrong PIN: time it with the internet from here.
-                const trustedAt = cooldownMs(failures) ? await fetchTrustedTime() : null;
+                const { ms: trustedAt, failure } = cooldownMs(failures)
+                    ? await trustedNow()
+                    : { ms: null, failure: null };
                 const next: FailureState = { failures, lastFailureAt: now().getTime(), trustedAt };
                 await writeFailures(next);
                 const status = waitStatus(next, now().getTime(), trustedAt);
                 if (status.kind === 'none') setMessage('Wrong PIN. Try again.');
-                else showWait(status);
+                else showWait(status, failure);
                 setPin('');
                 return;
             }
@@ -319,7 +343,19 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
             submitting.current = false;
             setBusy(false);
         }
-    }, [busy, pin, waitUntil, wipe, currentWait, showWait]);
+    }, [busy, pin, waitUntil, wipe, currentWait, showWait, trustedNow, reloadLock]);
+
+    /** 'unreadable': read the lock again (Keystore errors are often passing). */
+    const retryRead = useCallback(async () => {
+        setBusy(true);
+        try {
+            const state = await readLock();
+            setLock(state);
+            if (state.method === 'off') setLocked(false);
+        } finally {
+            setBusy(false);
+        }
+    }, []);
 
     /** 'device': one system prompt from the lock screen. */
     const deviceUnlock = useCallback(async () => {
@@ -411,8 +447,10 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
             ) : null}
             {locked && lock !== null ? (
                 <LockScreen
-                    method={method === 'device' ? 'device' : 'pin'}
+                    method={lock.unreadable ? 'unreadable' : method === 'device' ? 'device' : 'pin'}
                     onDeviceUnlock={deviceUnlock}
+                    onRetry={retryRead}
+                    note={waitUntil > 0 && timeFailure ? phoneClockNote(TIME_FAILURE_COPY[timeFailure]) : null}
                     pin={pin}
                     onPinChange={setPin}
                     onSubmit={submit}

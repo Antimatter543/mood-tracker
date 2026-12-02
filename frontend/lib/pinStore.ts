@@ -40,7 +40,8 @@ export type LockState = { method: LockMethod; distress: boolean; unreadable?: bo
 
 export const LOCK_OFF: LockState = { method: 'off', distress: false };
 
-export type PinCheck = 'app' | 'distress' | 'wrong';
+/** 'unreadable': the record exists but cannot be read; no PIN can be checked, none is counted. */
+export type PinCheck = 'app' | 'distress' | 'wrong' | 'unreadable';
 
 /** Longest PIN the pad accepts (lib/pinLock.ts PIN_MAX_LENGTH), the comparison window. */
 const COMPARE_LENGTH = 8;
@@ -128,7 +129,12 @@ export async function disableLock(): Promise<void> {
 
 /** Which slot `pin` opens. Both slots are always compared. */
 export async function checkPin(pin: string): Promise<PinCheck> {
-    const stored = await readStored().catch(() => null);
+    let stored: Stored | null;
+    try {
+        stored = await readStored();
+    } catch {
+        return 'unreadable';
+    }
     const app = stored?.method === 'pin' ? stored.app : '';
     const distress = stored?.method === 'pin' ? stored.distress : null;
     const isApp = samePin(pin, app);

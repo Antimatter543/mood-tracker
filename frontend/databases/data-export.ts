@@ -449,6 +449,7 @@ export async function exportDatabaseData(db: SQLiteDatabase): Promise<DatabaseRe
 
       return {
         success: true,
+        restoredBackup: true,
         message: isV3Plus
           ? 'Data imported successfully. Your entries, settings, and photos were restored.'
           : 'Data imported successfully. Note: photo files are not included in this backup and must be re-added manually.'

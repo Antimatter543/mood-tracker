@@ -194,6 +194,17 @@ scroll_to_text() { # swipe up (bounded) until <regex> is on screen
   for (( i = 0; i < 10; i++ )); do has "$1" && return 0; adb shell input swipe 540 1500 540 700 400; sleep 1; done
   return 1
 }
+scroll_back_to_text() { # swipe down (bounded) until <regex> is on screen, clear of the top
+  local i c y
+  for (( i = 0; i < 10; i++ )); do
+    if has "$1"; then
+      c="$(center_of "$1")"; y="${c#* }"
+      (( y > 300 )) && return 0
+    fi
+    adb shell input swipe 540 700 540 1300 400; sleep 1
+  done
+  has "$1"
+}
 scroll_to_id() { # swipe up until <id> sits in the upper 2/3 of the screen, clear of the
   local i c y   # floating tab bar and the FAB (a tap there hits the tab bar instead)
   for (( i = 0; i < 14; i++ )); do
@@ -327,7 +338,22 @@ shot pr-phone-unlock-prompt
 finger 1; sleep 3
 has 'resource-id="app-lock-screen"'; check "Phone unlock: the fingerprint opens it" "$(( $? != 0 ))"
 tap_id tab-settings; sleep 2
+# SoulSync's PIN needs a backup on this phone first (no forgot-PIN; the distress
+# PIN erases). Refused without one, with the reason on the card and in a dialog.
 scroll_to_id app-lock-method-pin
+has 'resource-id="app-lock-backup-first"'; check "the PIN option says it needs a backup first" "$(( $? == 0 ))"
+tap_id app-lock-method-pin
+wait_for 'Make a backup first' 6; check "choosing the PIN without a backup is refused, with the reason" "$(( $? == 0 ))"
+shot pr-backup-first
+tap_text 'OK'; sleep 1
+[[ "$(node_attr app-lock-method-device selected)" == "true" ]]; check "the lock stays on Phone unlock" "$(( $? == 0 ))"
+# Make a backup: the share sheet opens; closing it counts as handed over.
+scroll_back_to_text 'text="Back up"' && tap_text 'Back up'; sleep 4
+adb shell input keyevent KEYCODE_BACK; sleep 2
+wait_for 'Backup ready' 8; check "a backup was made" "$(( $? == 0 ))"
+tap_text 'OK'; sleep 1
+scroll_to_id app-lock-method-pin
+has 'resource-id="app-lock-backup-first"'; check "after the backup the PIN option is free" "$(( $? != 0 ))"
 tap_id app-lock-method-pin
 wait_for 'Choose a PIN' 6; check "PIN setup opens" "$(( $? == 0 ))"
 has "can.t be reset"; check "PIN setup says a forgotten PIN cannot be reset" "$(( $? == 0 ))"

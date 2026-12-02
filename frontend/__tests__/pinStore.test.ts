@@ -151,6 +151,7 @@ describe('pin store', () => {
         await SecureStore.setItemAsync('app_lock_v3', 'not json');
         expect(await readLock()).toEqual({ method: 'pin', distress: false, unreadable: true });
         expect(await hasAppPin()).toBe(false);
-        expect(await checkPin('2468')).toBe('wrong');
+        // never "wrong" (which would count): the gate says it is a storage error
+        expect(await checkPin('2468')).toBe('unreadable');
     });
 });
