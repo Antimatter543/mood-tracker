@@ -35,6 +35,7 @@ import { APP_LOCK_COPY } from '@/lib/appLock';
 import { hasDeviceLock, promptDeviceAuth } from '@/lib/deviceAuth';
 import { now } from '@/lib/clock';
 import { useThemeColors } from '@/styles/global';
+import { externalScreenOpen, withinGrace } from '@/lib/externalScreen';
 
 /**
  * The app lock gate: on every cold start and every return from the background
@@ -136,6 +137,9 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     const authInFlight = useRef(false);
     // The app went to the background while a prompt was open.
     const backgroundedDuringAuth = useRef(false);
+    // When the app left for one of its own screens (share sheet, photo picker,
+    // lib/externalScreen.ts): back within the grace, nothing locks.
+    const leftForOwnScreenAt = useRef<number | null>(null);
     // Prompt by itself on the next 'active' (cold start, return from background).
     const autoPromptPending = useRef(false);
     const appStateRef = useRef<AppStateStatus>(AppState.currentState);
@@ -400,15 +404,31 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
         const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
             appStateRef.current = next;
             if (next === 'background' && authInFlight.current) backgroundedDuringAuth.current = true;
+            const lockNow = () => {
+                setLocked(true);
+                setPin('');
+                autoPromptPending.current = true;
+            };
             if (
                 shouldLockOnAppStateChange(next, {
                     lockEnabled: lockEnabledRef.current,
                     authInFlight: authInFlight.current,
                 })
             ) {
-                setLocked(true);
-                setPin('');
-                autoPromptPending.current = true;
+                if (externalScreenOpen()) {
+                    // Decided on return: within the grace nothing locks.
+                    leftForOwnScreenAt.current = now().getTime();
+                } else {
+                    lockNow();
+                }
+            } else if (next === 'active' && leftForOwnScreenAt.current !== null) {
+                const leftAt = leftForOwnScreenAt.current;
+                leftForOwnScreenAt.current = null;
+                if (!withinGrace(leftAt)) {
+                    lockNow();
+                    autoPromptPending.current = false;
+                    if (methodRef.current === 'device') void deviceUnlock();
+                }
             } else if (next === 'active' && autoPromptPending.current && !authInFlight.current) {
                 autoPromptPending.current = false;
                 if (methodRef.current === 'device') void deviceUnlock();

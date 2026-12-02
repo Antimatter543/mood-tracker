@@ -40,6 +40,7 @@ import {
     isRowFullyVisible,
     RowLayout,
 } from './floatingActions';
+import { withExternalScreen } from '@/lib/externalScreen';
 
 const MAX_PHOTOS = 5;
 
@@ -92,10 +93,12 @@ const PhotoAttachments = ({
         try {
             if (source === 'camera') {
                 // Camera is single-shot.
-                const result = await ImagePicker.launchCameraAsync({
-                    mediaTypes: ['images'],
-                    quality: 0.8,
-                });
+                const result = await withExternalScreen(() =>
+                    ImagePicker.launchCameraAsync({
+                        mediaTypes: ['images'],
+                        quality: 0.8,
+                    })
+                );
                 if (!result.canceled && result.assets?.[0]) {
                     onAdd(result.assets[0].uri);
                 }
@@ -106,12 +109,14 @@ const PhotoAttachments = ({
             // remaining slots. selectionLimit is best-effort on some Android
             // pickers, so selectPhotosToAdd enforces the real cap in code.
             const remaining = MAX_PHOTOS - photos.length;
-            const result = await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: ['images'],
-                quality: 0.8,
-                allowsMultipleSelection: true,
-                selectionLimit: remaining,
-            });
+            const result = await withExternalScreen(() =>
+                ImagePicker.launchImageLibraryAsync({
+                    mediaTypes: ['images'],
+                    quality: 0.8,
+                    allowsMultipleSelection: true,
+                    selectionLimit: remaining,
+                })
+            );
 
             if (result.canceled || !result.assets?.length) return;
 

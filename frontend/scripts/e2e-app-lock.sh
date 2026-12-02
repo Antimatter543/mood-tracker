@@ -349,13 +349,18 @@ shot pr-backup-first
 tap_text 'OK'; sleep 1
 [[ "$(node_attr app-lock-method-device selected)" == "true" ]]; check "the lock stays on Phone unlock" "$(( $? == 0 ))"
 # Make a backup: the share sheet opens; closing it counts as handed over. The
-# share sheet is another app's screen, so SoulSync locks meanwhile and asks for
-# the phone unlock on return (like any return from the background).
+# share sheet is a screen SoulSync opens itself: back within 30 s, the lock
+# does not ask again (lib/externalScreen.ts).
 scroll_back_to_text 'text="Back up"' && tap_text 'Back up'; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 3
-has 'text="Unlock SoulSync"|resource-id="app-lock-screen"'; check "back from the share sheet, the lock asks again" "$(( $? == 0 ))"
-finger 1; sleep 3
 wait_for 'Backup ready' 8; check "a backup was made" "$(( $? == 0 ))"
+has 'text="Unlock SoulSync"|resource-id="app-lock-screen"'; check "back from the share sheet within 30 s: no lock" "$(( $? != 0 ))"
+tap_text 'OK'; sleep 1
+# Away for longer than 30 s: locked, like any return.
+scroll_back_to_text 'text="Back up"' && tap_text 'Back up'; sleep 36
+adb shell input keyevent KEYCODE_BACK; sleep 3
+has 'text="Unlock SoulSync"|resource-id="app-lock-screen"'; check "back from the share sheet after 30 s: the lock asks" "$(( $? == 0 ))"
+finger 1; sleep 3
 tap_text 'OK'; sleep 1
 scroll_to_id app-lock-method-pin
 has 'resource-id="app-lock-backup-first"'; check "after the backup the PIN option is free" "$(( $? != 0 ))"

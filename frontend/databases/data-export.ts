@@ -10,6 +10,7 @@ import { SQLiteDatabase } from 'expo-sqlite';
 
 import { GROUP_ORDER_BY } from '@/databases/groups';
 import { DEVICE_ONLY_SETTING_KEYS } from '@/databases/settings';
+import { withExternalScreen } from '@/lib/externalScreen';
 import { deriveMediaExt, writeBase64ToMediaDir } from '@/databases/mediaHelpers';
 import { withWriteLock, withWriteTransaction } from '@/databases/writeTransaction';
 import { Argon2UnavailableError } from '@/lib/argon2';
@@ -336,11 +337,13 @@ export async function exportDatabaseData(db: SQLiteDatabase): Promise<DatabaseRe
         };
       }
 
-      await Sharing.shareAsync(tempFilePath, {
-        mimeType: 'application/json',
-        dialogTitle: 'Export Mood Tracker Data',
-        UTI: 'public.json' // for iOS
-      });
+      await withExternalScreen(() =>
+        Sharing.shareAsync(tempFilePath, {
+          mimeType: 'application/json',
+          dialogTitle: 'Export Mood Tracker Data',
+          UTI: 'public.json' // for iOS
+        })
+      );
 
       return {
         success: true,
@@ -362,10 +365,12 @@ export async function exportDatabaseData(db: SQLiteDatabase): Promise<DatabaseRe
     try {
       // Pick a document. Any type: a Daylio backup (.daylio) has no
       // registered MIME type, so an application/json filter would hide it.
-      const result = await DocumentPicker.getDocumentAsync({
-        type: '*/*',
-        copyToCacheDirectory: true
-      });
+      const result = await withExternalScreen(() =>
+        DocumentPicker.getDocumentAsync({
+          type: '*/*',
+          copyToCacheDirectory: true
+        })
+      );
   
       if (result.canceled) {
         return {

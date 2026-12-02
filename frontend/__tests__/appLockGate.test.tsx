@@ -545,3 +545,56 @@ describe('the wait after wrong PINs is timed by the internet, not the phone cloc
         expect(spy).not.toHaveBeenCalled();
     });
 });
+
+describe('the 30 s grace for screens SoulSync opens itself (lib/externalScreen.ts)', () => {
+    const T0 = new Date('2026-11-03T10:00:00Z');
+    /** Open an own screen (share sheet, photo picker) that stays open until `close()`. */
+    const openOwnScreen = () => {
+        let close: () => void = () => {};
+        const { withExternalScreen } = jest.requireActual('@/lib/externalScreen');
+        const done = withExternalScreen(() => new Promise<void>(r => (close = r)));
+        return { close: async () => { close(); await done; } };
+    };
+
+    it('back within 30 s from the share sheet or photo picker: still open', async () => {
+        freezeNow(T0);
+        const view = await renderGate();
+        await typePin(view, '2468');
+        await unlocked(view);
+        const screen = openOwnScreen();
+        await goBackground();
+        freezeNow(new Date(T0.getTime() + 25_000));
+        await goActive();
+        await act(async () => screen.close());
+        expect(view.queryByTestId('app-lock-screen')).toBeNull();
+    });
+
+    it('back after more than 30 s: locked, like any return', async () => {
+        freezeNow(T0);
+        const view = await renderGate();
+        await typePin(view, '2468');
+        await unlocked(view);
+        const screen = openOwnScreen();
+        await goBackground();
+        freezeNow(new Date(T0.getTime() + 31_000));
+        await goActive();
+        await act(async () => screen.close());
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+    });
+
+    it('leaving for anything else locks at once', async () => {
+        freezeNow(T0);
+        const view = await renderGate();
+        await typePin(view, '2468');
+        await unlocked(view);
+        await goBackground();
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+    });
+
+    it('a clock set back while away gives no grace', () => {
+        const { withinGrace, EXTERNAL_SCREEN_GRACE_MS } = jest.requireActual('@/lib/externalScreen');
+        expect(withinGrace(1_000_000, 1_000_000 + EXTERNAL_SCREEN_GRACE_MS)).toBe(true);
+        expect(withinGrace(1_000_000, 1_000_000 + EXTERNAL_SCREEN_GRACE_MS + 1)).toBe(false);
+        expect(withinGrace(1_000_000, 999_000)).toBe(false);
+    });
+});
