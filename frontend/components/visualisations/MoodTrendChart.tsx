@@ -167,7 +167,7 @@ const MoodTrendChart = () => {
   return (
     <Card>
       <InfoBubble
-        text="Your daily average mood over the selected timeframe, on the full 0–10 scale. Press and hold the chart to see any day's mood and the entry behind it; tap it for a bigger version with a zoomed scale. When the window is long enough, a dashed moving-average line smooths out the day-to-day noise so you can see the underlying trend."
+        text="Your daily average mood over the selected time period, on the full 0–10 scale. Press and hold the chart to see any day's mood and the entry behind it; tap it for a bigger version with a zoomed scale. When the time period is long enough, a dashed moving-average line smooths out the day-to-day noise so you can see the underlying trend."
         position="top-right"
       />
       {header}

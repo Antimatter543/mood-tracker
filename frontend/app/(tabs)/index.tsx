@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Feather from '@expo/vector-icons/Feather';
 import { useThemeColors, ThemeColors } from '@/styles/global';
@@ -11,17 +11,21 @@ import { useCallback, useState, memo, useMemo } from 'react';
 import { WEEKLY_MOOD_AVERAGES, MONTHLY_DAILY_AVERAGES, TOTAL_ENTRIES } from '@/components/visualisations/queries';
 import { isWeekEmpty } from '@/components/visualisations/chartUtils';
 import { MoodWeekChart } from '@/components/visualisations/MoodWeekChart';
-import { StatTile } from '@/components/StatTile';
+import { MonthlyOverviewCard } from '@/components/visualisations/MonthlyOverviewCard';
 import { ActivityIcon } from '@/components/activityIcon';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { useLatestRun } from '@/hooks/useLatestRun';
 import { useDateFormat } from '@/hooks/useDateFormat';
 import { startOfLocalDay, endOfLocalDay, localDateString } from '@/databases/dateHelpers';
 import { dailyAverageMap } from '@/components/visualisations/transforms/dailyAverages';
-import { todaysMoodValue, monthlyOverview, formatAverageDisplay } from '@/components/visualisations/transforms/homeSummary';
+import { todaysMoodValue, monthlyOverview } from '@/components/visualisations/transforms/homeSummary';
 import { loadStreakStats } from '@/components/visualisations/loadStreakStats';
 import ActivityExplorer from '@/components/ActivityExplorer';
 import { now } from '@/lib/clock';
+import { Activity } from '@/components/types';
+import ActivityInsightsDetail from '@/components/ActivityInsightsDetail';
+import { OverlayModal } from '@/components/OverlayModal';
+import { IconFamilyType } from '@/components/iconRegistry';
 
 // Screen-level error boundary (expo-router convention): re-exporting a symbol
 // named `ErrorBoundary` makes expo-router wrap THIS screen in
@@ -39,9 +43,12 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorFa
 
 /** A top-activity row for the "Recent activities" card — name + its real icon. */
 type RecentActivity = {
+    id: number;
     name: string;
     icon_name: string;
-    icon_family: string;
+    icon_family: IconFamilyType;
+    group_id: number;
+    position: number;
 };
 
 
@@ -172,48 +179,6 @@ const WeeklyChartCard = memo(function WeeklyChartCard({ data }: { data: (number 
     );
 });
 
-// Monthly Overview Card Component — the "Overview" idiom (open StatTiles, no
-// box-inside-box). Three stats in the proven 2x2 grid (Avg / Total / Best Day),
-// the fourth cell intentionally empty.
-const MonthlyOverviewCard = memo(function MonthlyOverviewCard({ stats }: {
-    stats: {
-        average: number | null;
-        totalEntries: number;
-        bestDay: string;
-    }
-}) {
-    const styles = useThemedStyles(useThemeColors());
-    const { format: formatDate } = useDateFormat();
-
-    // `average` is null (not 0) when there's no data, so a real 0.0 average still
-    // shows "0.0 / 10" — see transforms/homeSummary.ts.
-    const displayAverage = formatAverageDisplay(stats.average);
-    const bestDay = (stats.bestDay && formatDate(stats.bestDay, 'mediumNoYear')) || '--';
-
-    const tiles: {
-        icon: React.ComponentProps<typeof Feather>['name'];
-        value: string;
-        label: string;
-    }[] = [
-        { icon: 'activity', value: displayAverage, label: 'Average mood' },
-        { icon: 'edit-3', value: `${stats.totalEntries}`, label: 'Total entries' },
-        { icon: 'award', value: bestDay, label: 'Best day' },
-    ];
-
-    return (
-        <Card>
-            <Text style={styles.cardTitle}>Last 30 days</Text>
-            <View style={styles.tileGrid}>
-                {tiles.map((tile) => (
-                    <View key={tile.label} style={styles.tileCell}>
-                        <StatTile icon={tile.icon} value={tile.value} label={tile.label} />
-                    </View>
-                ))}
-            </View>
-        </Card>
-    );
-});
-
 // First-entry nudge — only shown on a brand-new (empty) database. Points the
 // user at the floating "+" button. Intentionally a single tasteful card, not a
 // multi-screen onboarding.
@@ -242,6 +207,7 @@ const FirstEntryNudge = memo(function FirstEntryNudge() {
 const RecentActivitiesCard = memo(function RecentActivitiesCard({ activities }: { activities: RecentActivity[] }) {
     const colors = useThemeColors();
     const styles = useThemedStyles(colors);
+    const [selected, setSelected] = useState<Activity | null>(null);
 
     if (activities.length === 0) return null;
 
@@ -250,21 +216,41 @@ const RecentActivitiesCard = memo(function RecentActivitiesCard({ activities }: 
             <Text style={styles.cardTitle}>Recent activities</Text>
             <View style={styles.activitiesContainer}>
                 {activities.map((activity, index) => (
-                    <View key={`${activity.name}-${index}`} style={styles.activityUnit}>
-                        <View style={styles.activityChip}>
+                    <Pressable
+                        key={'button-' + activity.id}
+                        onPress={() => setSelected(activity)}
+                        style={({ pressed }) => [pressed && styles.activityPressed]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${activity.name} insights`}
+                    >
+                        <View key={`${activity.name}-${index}`} style={styles.activityUnit}>
                             <ActivityIcon
                                 iconName={activity.icon_name}
                                 iconFamily={activity.icon_family}
-                                color={colors.accent}
-                                size={15}
+                                color={colors.text}
+                                size={14}
                             />
+                            <Text style={styles.activityText} numberOfLines={1}>
+                                {activity.name}
+                            </Text>
+                            <Feather name="chevron-right" size={14} color={colors.textSecondary} />
                         </View>
-                        <Text style={styles.activityText} numberOfLines={1}>
-                            {activity.name}
-                        </Text>
-                    </View>
+                   </Pressable>
                 ))}
             </View>
+
+            <OverlayModal
+                visible={selected !== null}
+                onClose={() => setSelected(null)}
+                fullScreen
+            >
+                {selected && (
+                    <ActivityInsightsDetail
+                        activity={selected}
+                        onClose={() => setSelected(null)}
+                    />
+                )}
+            </OverlayModal>            
         </Card>
     );
 });
@@ -363,40 +349,31 @@ const useThemedStyles = (colors: ThemeColors) => {
             color: colors.text,
             fontWeight: '500',
         },
-        // Overview 2x2 tile grid (mirrors StatSummaryCard) — open StatTiles, no
-        // box-inside-box. Each cell is 50% width; the StatTile fills it.
-        tileGrid: {
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-        },
-        tileCell: {
-            width: '50%',
-            paddingVertical: 12,
-            paddingHorizontal: 4,
-        },
         // Recent activities: wrapping [icon-chip + name] units, no pill bubbles.
         activitiesContainer: {
             flexDirection: 'row',
             flexWrap: 'wrap',
-            rowGap: 14,
-            columnGap: 16,
+            rowGap: 6,
+            columnGap: 6,
+            justifyContent: 'flex-start',
         },
         activityUnit: {
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 8,
-        },
-        activityChip: {
-            width: 30,
-            height: 30,
-            borderRadius: 15,
+            gap: 6,
+            paddingVertical: 7,
+            paddingHorizontal: 7,
+            borderRadius: 16,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.overlays.tagBorder,
             backgroundColor: colors.accentLight,
-            alignItems: 'center',
-            justifyContent: 'center',
+        },
+        activityPressed: {
+            opacity: 0.6,
         },
         activityText: {
             color: colors.text,
-            fontSize: 14,
+            fontSize: 13,
             fontWeight: '500',
         },
     }), [colors]);
@@ -466,13 +443,16 @@ export default function Home() {
                     ),
 
                     db.getAllAsync<{
+                        id: number,
                         name: string;
                         icon_name: string;
-                        icon_family: string;
+                        icon_family: IconFamilyType;
+                        group_id: number;
+                        position: number;
                         count: number;
                     }>(
                         `
-                        SELECT a.name, a.icon_name, a.icon_family, COUNT(*) as count
+                        SELECT a.id, a.name, a.icon_name, a.icon_family, a.group_id, a.position, COUNT(*) as count
                         FROM activities a
                         JOIN entry_activities ea ON ea.activity_id = a.id
                         JOIN entries e ON e.id = ea.entry_id
@@ -511,9 +491,12 @@ export default function Home() {
 
                 setRecentActivities(
                     activities.map((a) => ({
+                        id: a.id,
                         name: a.name,
                         icon_name: a.icon_name,
                         icon_family: a.icon_family,
+                        group_id: a.group_id,
+                        position: a.position,
                     }))
                 );
 
@@ -554,7 +537,7 @@ export default function Home() {
                 <TodaysMoodCard mood={todaysMood} streak={streak} />
                 <WeeklyChartCard data={weeklyData} />
                 {totalEntries === 0 && <FirstEntryNudge />}
-                <MonthlyOverviewCard stats={monthlyStats} />
+                <MonthlyOverviewCard stats={monthlyStats} title='Last 30 days'/>
                 <RecentActivitiesCard activities={recentActivities} />
                 {/* Explore your activities — search + tap-through to per-activity
                     insights. Lives at the very bottom of Home (moved off Stats).

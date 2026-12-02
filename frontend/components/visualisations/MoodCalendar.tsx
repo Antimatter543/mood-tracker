@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import { Calendar, type DateData } from 'react-native-calendars';
@@ -43,6 +43,8 @@ import {
   type DaySummary,
 } from './transforms/daySummary';
 import { now } from '@/lib/clock';
+import { useTimeframe } from '@/context/TimeframeContext';
+import { convertStringToDate } from '@/databases/dateHelpers';
 
 // Semantic day-number colors used ON a mood marker (like the calendar's own
 // selectedDayTextColor / the heatmap's on-square text). NOT a mood palette —
@@ -76,11 +78,26 @@ const MoodCalendar = () => {
   const db = useSQLiteContext();
   const colors = useThemeColors();
   const { pref: dateFormatPref } = useDateFormat();
+  const { periodWindow } = useTimeframe();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [activities, setActivities] = useState<Activity[]>([]);
   const [selectedActivityId, setSelectedActivityId] = useState<number | null>(null);
-  const [visibleMonth, setVisibleMonth] = useState<VisibleMonth>(() => visibleMonthOf(now()));
+  const [visibleMonth, setVisibleMonth] = useState<VisibleMonth>(() =>
+        visibleMonthOf(periodWindow.end ? convertStringToDate(periodWindow.end) : now())
+  );
+
+  // Follow period swipes: when the period's end day moves to another month,
+  // jump the calendar there instead of staying on the month captured on first
+  // mount. Deliberate property to state sync keyed on the month only, so manual
+  // month navigation via the arrows is untouched until the period actually changes.
+  const periodEndMonth = visibleMonthOf(convertStringToDate(periodWindow.endDay));
+  const periodEndMonthKey = monthKey(periodEndMonth);
+  useEffect(() => {
+    setVisibleMonth((current) =>
+      monthKey(current) === periodEndMonthKey ? current : periodEndMonth,
+    );
+  }, [periodEndMonthKey]);
 
   // Per-month RAW rows (theme-independent), so a theme switch re-styles markers
   // WITHOUT re-querying, and navigating back to a visited month is instant.
