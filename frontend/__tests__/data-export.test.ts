@@ -239,9 +239,10 @@ describe('importDatabaseData', () => {
     expect(settingInserts).toHaveLength(1);
   });
 
-  it('a restore never applies the device-only app lock / distress settings', async () => {
-    // Restoring a backup made before a distress wipe must not quietly re-arm the
-    // wipe, and a lock copied from another phone stays that phone's business.
+  it('a restore never applies the device-only distress settings', async () => {
+    // Restoring a backup must not change what this phone's distress PIN erases,
+    // nor bring back a half-finished wipe cleanup. (The lock itself is not in
+    // SQLite at all: lib/pinStore.ts.)
     const db = makeDb();
     const payload = {
       version: 3,
@@ -252,8 +253,8 @@ describe('importDatabaseData', () => {
         entries: [],
         settings: [
           { key: 'theme', value: 'forest' },
-          { key: 'app_lock', value: 'pin' },
-          { key: 'distress_wipe_enabled', value: 'true' },
+          { key: 'distress_wipe_scope', value: 'everything' },
+          { key: 'distress_cleanup_pending', value: '{}' },
         ],
       },
     };

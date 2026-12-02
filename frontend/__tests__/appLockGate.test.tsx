@@ -26,8 +26,6 @@ const auth = LocalAuthentication as unknown as {
 };
 
 type S = {
-    app_lock: string;
-    distress_wipe_enabled: boolean;
     distress_wipe_scope: string;
     theme: string;
     theme_mode: string;
@@ -53,6 +51,10 @@ jest.mock('@/databases/distressWipe', () => ({
     runDistressCleanup: (db: unknown) => mockRunDistressCleanup(db),
 }));
 
+// The internet time (lib/trustedTime.ts): offline unless a test sets it.
+let mockTrustedNow: number | null = null;
+jest.mock('@/lib/trustedTime', () => ({ fetchTrustedTime: async () => mockTrustedNow }));
+
 jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => ({ mock: 'db' }) }));
 
 const mockSetSecureWindow = jest.fn(async (_secure: boolean) => {});
@@ -71,9 +73,15 @@ import { FREE_ATTEMPTS, MIN_UNLOCK_MS } from '@/lib/pinLock';
 import {
     checkPin,
     readFailures,
+    disableLock,
+    readLock,
     setAppPin,
+    setDeviceLock,
     setDistressPin,
+    writeFailures,
 } from '@/lib/pinStore';
+import { OFFLINE_WAIT_MESSAGE, VERIFIED_TIME_FROM } from '@/lib/pinLock';
+import { freezeNow, unfreezeNow } from '@/testing/clock';
 
 // Each unlock waits out the real minimum "Unlocking…" time (MIN_UNLOCK_MS).
 jest.setTimeout(20_000);
@@ -88,6 +96,7 @@ beforeEach(async () => {
     mockRunDistressCleanup.mockClear();
     mockNavigate.mockClear();
     mockPathname = '/timeline';
+    mockTrustedNow = null;
     appStateListener = null;
     Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
     jest.spyOn(AppState, 'addEventListener').mockImplementation(((_t: string, cb: (s: string) => void) => {
@@ -96,7 +105,10 @@ beforeEach(async () => {
     }) as never);
     await setAppPin('2468');
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+    jest.restoreAllMocks();
+    unfreezeNow();
+});
 
 const goBackground = () => act(async () => appStateListener?.('background'));
 const goActive = () => act(async () => appStateListener?.('active'));
@@ -111,8 +123,6 @@ function Journal() {
 
 function Harness({ initial, extra }: { initial: Partial<S>; extra?: React.ReactNode }) {
     const [s, setS] = useState<S>({
-        app_lock: 'pin',
-        distress_wipe_enabled: false,
         distress_wipe_scope: 'private',
         theme: 'dark',
         theme_mode: 'dark',
@@ -129,8 +139,15 @@ function Harness({ initial, extra }: { initial: Partial<S>; extra?: React.ReactN
 }
 
 type View = Awaited<ReturnType<typeof render>>;
-/** Render, then let the gate's mount checks (stored PIN, running wait) settle. */
-const renderGate = async (initial: Partial<S> = {}) => {
+/**
+ * Render, then let the gate's mount checks (the lock, a running wait) settle.
+ * `app_lock` / `distress_wipe_enabled` set up the lock in SecureStore (the
+ * PIN 2468 is there from beforeEach), the rest are settings.
+ */
+type GateSetup = Partial<S> & { app_lock?: 'off' | 'device' | 'pin'; distress_wipe_enabled?: boolean };
+const renderGate = async ({ app_lock, distress_wipe_enabled: _d, ...initial }: GateSetup = {}) => {
+    if (app_lock === 'off') await disableLock();
+    if (app_lock === 'device') await setDeviceLock();
     const view = await render(<Harness initial={initial} />);
     await act(async () => {});
     return view;
@@ -211,18 +228,30 @@ describe('app lock gate (PIN)', () => {
     });
 
     it('a PIN that cannot be read keeps the app locked and the lock on', async () => {
-        await SecureStore.setItemAsync('app_lock_pins_v2', 'not json');
+        await SecureStore.setItemAsync('app_lock_v3', 'not json');
         const view = await renderGate();
         await act(async () => {});
         expect(view.getByTestId('app-lock-screen')).toBeTruthy();
-        expect(mockUpdateSetting).not.toHaveBeenCalledWith('app_lock', 'off');
+        await typePin(view, '2468');
+        await act(async () => {});
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
     });
 
-    it('a lock without a stored PIN fails open and turns itself off', async () => {
+    it('no lock record (e.g. the database restored on a new phone): the lock is off', async () => {
         store.__reset();
         const view = await renderGate();
-        await unlocked(view);
-        expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock', 'off');
+        await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
+    });
+
+    it('nothing of the journal shows before the lock is read', async () => {
+        // The lock read hangs: the cover stays, the journal stays hidden.
+        jest.spyOn(SecureStore, 'getItemAsync').mockImplementation(() => new Promise(() => {}));
+        const view = await render(<Harness initial={{}} />);
+        await act(async () => {});
+        expect(view.getByTestId('app-lock-loading')).toBeTruthy();
+        const hidden = findNodes(view.toJSON(), n => n.props?.importantForAccessibility === 'no-hide-descendants');
+        expect(findNodes(hidden[0], n => n.props?.testID === 'journal')).toHaveLength(1);
+        expect(view.queryByTestId('app-lock-screen')).toBeNull();
     });
 
     describe('distress PIN', () => {
@@ -249,7 +278,7 @@ describe('app lock gate (PIN)', () => {
             expect(scope.notes).toBe(true);
             // Only the fast SQL half is awaited; files and VACUUM run after the app opens.
             expect(opts.background).toBe(true);
-            expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_enabled', false);
+            expect((await readLock()).distress).toBe(false);
             // the choice in Technical details is back to the default too
             expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_scope', 'private');
             expect(await checkPin('9999')).toBe('wrong'); // deleted
@@ -378,7 +407,6 @@ describe('app lock gate (phone unlock)', () => {
         const view = await renderGate({ app_lock: 'device', distress_wipe_enabled: true });
         await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
         expect(mockRunDistressWipe).not.toHaveBeenCalled();
-        expect(mockUpdateSetting).not.toHaveBeenCalledWith('app_lock', 'off');
     });
 
     it('leaving the app with the Settings prompt open locks it once that prompt is cancelled', async () => {
@@ -389,7 +417,7 @@ describe('app lock gate (phone unlock)', () => {
             return null;
         }
         const view = await render(
-            <Harness initial={{ app_lock: 'pin' }} extra={<Grab />} />
+            <Harness initial={{}} extra={<Grab />} />
         );
         await act(async () => {});
         await typePin(view, '2468');
@@ -413,5 +441,87 @@ describe('app lock gate (phone unlock)', () => {
         mockSetSecureWindow.mockClear();
         await renderGate({ app_lock: 'device' });
         expect(mockSetSecureWindow).toHaveBeenCalledWith(true);
+    });
+});
+
+describe('the wait after wrong PINs is timed by the internet, not the phone clock (lib/pinLock.ts)', () => {
+    const T0 = new Date('2026-11-03T10:00:00Z');
+    const NET = 1_900_000_000_000;
+    /** The phone clock moves; the on-screen countdown notices on its next 1 s tick. */
+    const clockTo = async (ms: number) => {
+        freezeNow(new Date(ms));
+        await act(async () => {
+            await new Promise(r => setTimeout(r, 1100));
+        });
+    };
+
+    it('setting the phone clock forward does not end a wait timed by the internet', async () => {
+        freezeNow(T0);
+        mockTrustedNow = NET;
+        const view = await renderGate();
+        for (let i = 0; i < FREE_ATTEMPTS; i++) await typePin(view, '1111');
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toMatch(/Try again in 30 s/));
+        expect((await readFailures()).trustedAt).toBe(NET);
+
+        await clockTo(T0.getTime() + 24 * 3600_000); // a day later, by the phone
+        await typePin(view, '2468');
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toMatch(/Try again in 30 s/));
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+
+        mockTrustedNow = NET + 31_000; // the wait is really over
+        await clockTo(T0.getTime() + 48 * 3600_000);
+        await typePin(view, '2468');
+        await unlocked(view);
+    });
+
+    it(`from ${VERIFIED_TIME_FROM} wrong PINs on, offline means no way in, whatever the clock says`, async () => {
+        freezeNow(T0);
+        await writeFailures({ failures: VERIFIED_TIME_FROM, lastFailureAt: T0.getTime() - 7 * 24 * 3600_000, trustedAt: null });
+        const view = await renderGate();
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toBe(OFFLINE_WAIT_MESSAGE));
+        await typePin(view, '2468');
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toBe(OFFLINE_WAIT_MESSAGE));
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+
+        // Online again: the wait starts at the first internet time seen.
+        mockTrustedNow = NET;
+        await typePin(view, '2468');
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toMatch(/Try again in 15 min/));
+        mockTrustedNow = NET + 15 * 60_000 + 1000;
+        await clockTo(T0.getTime() + 16 * 60_000);
+        await typePin(view, '2468');
+        await unlocked(view);
+    });
+
+    it('below the threshold, offline, the phone clock times the wait', async () => {
+        freezeNow(T0);
+        const view = await renderGate();
+        for (let i = 0; i < FREE_ATTEMPTS; i++) await typePin(view, '1111');
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toMatch(/Try again in 30 s/));
+        await clockTo(T0.getTime() + 31_000);
+        await typePin(view, '2468');
+        await unlocked(view);
+    });
+
+    it('a clock set back does not freeze the pad for days: the real check decides', async () => {
+        freezeNow(T0);
+        mockTrustedNow = NET;
+        const view = await renderGate();
+        for (let i = 0; i < FREE_ATTEMPTS; i++) await typePin(view, '1111');
+        await waitFor(() => expect(view.getByTestId('app-lock-message').props.children).toMatch(/Try again in 30 s/));
+        await clockTo(T0.getTime() - 24 * 3600_000);
+        mockTrustedNow = NET + 31_000;
+        await typePin(view, '2468');
+        await unlocked(view);
+    });
+
+    it('no internet request at all while no wait is due', async () => {
+        const spy = jest.fn(async () => null);
+        jest.requireMock('@/lib/trustedTime').fetchTrustedTime = spy;
+        const view = await renderGate();
+        await typePin(view, '1111');
+        await typePin(view, '2468');
+        await unlocked(view);
+        expect(spy).not.toHaveBeenCalled();
     });
 });

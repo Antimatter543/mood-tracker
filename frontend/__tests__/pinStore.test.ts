@@ -6,7 +6,9 @@
 import * as SecureStore from 'expo-secure-store';
 import {
     checkPin,
-    clearAllPins,
+    disableLock,
+    readLock,
+    setDeviceLock,
     clearDistressPin,
     hasAppPin,
     isOtherPin,
@@ -83,7 +85,7 @@ describe('pin store', () => {
         const setItem = jest.spyOn(SecureStore, 'setItemAsync');
         await setAppPin('1234');
         await setDistressPin('9999');
-        expect(Object.keys(store.__dump())).toEqual(['app_lock_pins_v2']);
+        expect(Object.keys(store.__dump())).toEqual(['app_lock_v3']);
         for (const call of setItem.mock.calls) {
             expect(call[2]).toEqual({ keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
         }
@@ -92,11 +94,11 @@ describe('pin store', () => {
 
     it('clearing the distress PIN leaves no trace of it; the app PIN keeps working', async () => {
         await setAppPin('1234');
-        const before = store.__dump().app_lock_pins_v2;
+        const before = store.__dump().app_lock_v3;
         await setDistressPin('9999');
         await clearDistressPin();
-        expect(store.__dump().app_lock_pins_v2).toBe(before);
-        expect(store.__dump().app_lock_pins_v2).not.toContain('9999');
+        expect(store.__dump().app_lock_v3).toBe(before);
+        expect(store.__dump().app_lock_v3).not.toContain('9999');
         expect(await checkPin('9999')).toBe('wrong');
         expect(await checkPin('1234')).toBe('app');
     });
@@ -110,27 +112,45 @@ describe('pin store', () => {
         expect(await checkPin('9999')).toBe('distress');
     });
 
-    it('clearAllPins forgets both PINs and the failure count', async () => {
+    it('disableLock forgets the method, both PINs and the failure count', async () => {
         await setAppPin('1234');
         await setDistressPin('9999');
-        await writeFailures({ failures: 3, lastFailureAt: 5 });
-        await clearAllPins();
-        expect(await hasAppPin()).toBe(false);
-        expect(await readFailures()).toEqual({ failures: 0, lastFailureAt: 0 });
+        await writeFailures({ failures: 3, lastFailureAt: 5, trustedAt: null });
+        await disableLock();
+        expect(await readLock()).toEqual({ method: 'off', distress: false });
+        expect(await readFailures()).toEqual({ failures: 0, lastFailureAt: 0, trustedAt: null });
         expect(store.__dump()).toEqual({});
     });
 
-    it('failures persist and reset', async () => {
-        await writeFailures({ failures: 2, lastFailureAt: 42 });
-        expect(await readFailures()).toEqual({ failures: 2, lastFailureAt: 42 });
-        await writeFailures({ failures: 0, lastFailureAt: 0 });
-        expect(await readFailures()).toEqual({ failures: 0, lastFailureAt: 0 });
+    it('method and PINs are one record: the lock state follows every change', async () => {
+        expect(await readLock()).toEqual({ method: 'off', distress: false });
+        await setAppPin('1234');
+        expect(await readLock()).toEqual({ method: 'pin', distress: false });
+        await setDistressPin('9999');
+        expect(await readLock()).toEqual({ method: 'pin', distress: true });
+        // Phone unlock replaces the record: no PIN, no distress PIN stays behind.
+        await setDeviceLock();
+        expect(await readLock()).toEqual({ method: 'device', distress: false });
+        expect(await checkPin('1234')).toBe('wrong');
+        expect(await checkPin('9999')).toBe('wrong');
+        expect(JSON.stringify(store.__dump())).not.toMatch(/1234|9999/);
+        await expect(setDistressPin('9999')).rejects.toThrow();
+        // and back to a PIN: a fresh one, no distress PIN
+        await setAppPin('2468');
+        expect(await readLock()).toEqual({ method: 'pin', distress: false });
     });
 
-    it('an unreadable PIN is not "no PIN": it never reads as missing', async () => {
-        const { appPinState } = jest.requireActual('@/lib/pinStore');
-        await SecureStore.setItemAsync('app_lock_pins_v2', 'not json');
-        expect(await appPinState()).toBe('unreadable');
+    it('failures persist and reset', async () => {
+        await writeFailures({ failures: 2, lastFailureAt: 42, trustedAt: 7 });
+        expect(await readFailures()).toEqual({ failures: 2, lastFailureAt: 42, trustedAt: 7 });
+        await writeFailures({ failures: 0, lastFailureAt: 0, trustedAt: null });
+        expect(await readFailures()).toEqual({ failures: 0, lastFailureAt: 0, trustedAt: null });
+    });
+
+    it('an unreadable lock fails closed: a PIN lock that nothing opens, never "off"', async () => {
+        await SecureStore.setItemAsync('app_lock_v3', 'not json');
+        expect(await readLock()).toEqual({ method: 'pin', distress: false, unreadable: true });
+        expect(await hasAppPin()).toBe(false);
         expect(await checkPin('2468')).toBe('wrong');
     });
 });

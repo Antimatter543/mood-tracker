@@ -319,7 +319,11 @@ finger 1; sleep 3
 has 'resource-id="distress-wipe-switch"'; check "Phone unlock shows no distress option" "$(( $? != 0 ))"
 shot pr-phone-unlock
 home; launch; sleep 3
-has 'resource-id="app-lock-screen"'; check "Phone unlock: reopen shows the lock" "$(( $? == 0 ))"
+# The system prompt opens by itself over the lock screen; uiautomator then sees
+# only the prompt's window (systemui), not SoulSync's lock screen under it.
+has 'resource-id="app-lock-screen"|text="Unlock SoulSync"'; check "Phone unlock: reopen shows the lock" "$(( $? == 0 ))"
+has 'text="Unlock SoulSync"'; check "Phone unlock: the system prompt opens by itself" "$(( $? == 0 ))"
+shot pr-phone-unlock-prompt
 finger 1; sleep 3
 has 'resource-id="app-lock-screen"'; check "Phone unlock: the fingerprint opens it" "$(( $? != 0 ))"
 tap_id tab-settings; sleep 2
@@ -389,6 +393,14 @@ has 'Too many wrong PINs'; check "after 5 wrong PINs it makes you wait" "$(( $? 
 shot pr-wrong-pin-wait
 type_pin "$APP_PIN"; sleep 3
 has 'resource-id="app-lock-screen"'; check "no PIN accepted during the wait" "$(( $? == 0 ))"
+# Setting the phone clock a day forward does not end the wait: it is timed by
+# the internet (lib/pinLock.ts). The emulator is online; the clock goes back after.
+DEV_T="$(adb shell date +%s | tr -d '\r')"; HOST_T="$(date +%s)"
+adb shell date "@$(( DEV_T + 86400 ))" >/dev/null 2>&1
+sleep 7  # the on-screen countdown frees the pad on its next tick
+type_pin "$APP_PIN"; sleep 5
+has 'Too many wrong PINs'; check "a clock set a day forward does not end the wait" "$(( $? == 0 ))"
+adb shell date "@$(( DEV_T + $(date +%s) - HOST_T ))" >/dev/null 2>&1
 sleep 32
 # The lock screen without a distress PIN, at rest (wait over, nothing typed).
 SIG_NO_DISTRESS="$(lock_screen_signature | sort)"
@@ -514,7 +526,8 @@ check "the background cleanup finished" "$(( $? == 0 ))"
 [[ "$(sql 'SELECT COUNT(*) FROM entries WHERE starred_at IS NOT NULL')" == 0 ]]; check "stars removed" "$(( $? == 0 ))"
 [[ "$(sql 'SELECT COUNT(*) FROM health_metrics')" == 0 ]]; check "health data removed" "$(( $? == 0 ))"
 [[ "$(sql "SELECT value FROM user_settings WHERE key='health_connect_opt_in'")" == false ]]; check "health sync off" "$(( $? == 0 ))"
-[[ "$(sql "SELECT value FROM user_settings WHERE key='app_lock'")" == pin ]]; check "app lock still on" "$(( $? == 0 ))"
+[[ "$(sql "SELECT COUNT(*) FROM user_settings WHERE key IN ('app_lock','app_lock_enabled','distress_wipe_enabled')")" == 0 ]]
+check "no app lock state in the database (it lives in the Keystore)" "$(( $? == 0 ))"
 adb shell cat "$DBDIR/moodTracker.db" "$DBDIR/moodTracker.db-wal" 2>/dev/null | grep -c 'E2E SECRET NOTE' >"$OUT/db/raw-grep.txt"
 check "secret note not recoverable from the raw DB file" "$(( $(cat "$OUT/db/raw-grep.txt") == 0 ))"
 

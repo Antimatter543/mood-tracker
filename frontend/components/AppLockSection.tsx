@@ -2,7 +2,9 @@
  * components/AppLockSection.tsx
  *
  * Settings card "App lock": Off, the phone's own unlock, or SoulSync's own PIN
- * (lib/appLock.ts). Default Off (databases/settings.ts, migration 16).
+ * (lib/appLock.ts). Default Off. Which one is on, and whether a distress PIN
+ * is set, is read from SecureStore (lib/pinStore.ts) through the gate's
+ * context; each change is one write there, then the gate reads it again.
  *
  *   - Phone unlock: switching to it needs one successful system prompt, so
  *     nobody ends up behind a prompt they cannot pass.
@@ -25,8 +27,8 @@ import { useSettings } from '@/context/SettingsContext';
 import { useAppLock } from '@/context/AppLock';
 import { DistressDetailsDialog } from '@/components/DistressDetailsDialog';
 import { PinSetupDialog, PinSetupMode } from '@/components/PinSetupDialog';
-import { clearAllPins, clearDistressPin, setAppPin, setDistressPin } from '@/lib/pinStore';
-import { APP_LOCK_COPY, APP_LOCK_METHODS, AppLockMethod, parseAppLockMethod } from '@/lib/appLock';
+import { clearDistressPin, disableLock, setAppPin, setDeviceLock, setDistressPin } from '@/lib/pinStore';
+import { APP_LOCK_COPY, APP_LOCK_METHODS, AppLockMethod } from '@/lib/appLock';
 import { parseDistressMode } from '@/lib/distressScope';
 
 /** Native confirm as a promise: true = the destructive button was pressed. */
@@ -47,13 +49,13 @@ function confirmDestructive(title: string, message: string, confirmText: string)
 export function AppLockSection() {
     const colors = useThemeColors();
     const { settings, updateSetting } = useSettings();
-    const { confirmDeviceAuth } = useAppLock();
+    const { lock, reloadLock, confirmDeviceAuth } = useAppLock();
     const [busy, setBusy] = useState(false);
     const [detailsOpen, setDetailsOpen] = useState(false);
     const [setup, setSetup] = useState<PinSetupMode | null>(null);
 
-    const method = parseAppLockMethod(settings.app_lock);
-    const distressOn = method === 'pin' && settings.distress_wipe_enabled;
+    const method: AppLockMethod = lock?.method ?? 'off';
+    const distressOn = method === 'pin' && !!lock?.distress;
 
     const styles = useMemo(() => StyleSheet.create({
         section: {
@@ -84,6 +86,7 @@ export function AppLockSection() {
         linkText: { color: colors.accent, fontSize: 14, fontWeight: '500' },
     }), [colors]);
 
+    /** One change to the lock, then the gate reads it again (also after a failure). */
     const run = async (work: () => Promise<void>) => {
         setBusy(true);
         try {
@@ -91,14 +94,9 @@ export function AppLockSection() {
         } catch (e) {
             Alert.alert('App lock', e instanceof Error ? e.message : String(e));
         } finally {
+            await reloadLock();
             setBusy(false);
         }
-    };
-
-    /** Leaving the PIN method: forget both PINs, so no distress PIN stays behind. */
-    const leavePin = async () => {
-        await clearAllPins();
-        await updateSetting('distress_wipe_enabled', false);
     };
 
     const onSelectMethod = async (next: AppLockMethod) => {
@@ -115,19 +113,14 @@ export function AppLockSection() {
             }
             if (result !== 'ok') return;
         }
-        await run(async () => {
-            if (method === 'pin') await leavePin();
-            await updateSetting('app_lock', next);
-        });
+        // One write each: both PINs go with the PIN method, a distress PIN included.
+        await run(next === 'device' ? setDeviceLock : disableLock);
     };
 
     const onToggleDistress = async (next: boolean) => {
         if (busy) return;
         if (!next) {
-            await run(async () => {
-                await clearDistressPin();
-                await updateSetting('distress_wipe_enabled', false);
-            });
+            await run(clearDistressPin);
             return;
         }
         const ok = await confirmDestructive(
@@ -145,18 +138,11 @@ export function AppLockSection() {
         setSetup(null);
         await run(async () => {
             switch (mode) {
-                case 'app':
-                    await clearAllPins();
-                    await setAppPin(pin);
-                    await updateSetting('app_lock', 'pin');
-                    break;
+                case 'app': // from Off or Phone unlock: one write replaces either
                 case 'change':
                     await setAppPin(pin);
                     break;
                 case 'distress':
-                    await setDistressPin(pin);
-                    await updateSetting('distress_wipe_enabled', true);
-                    break;
                 case 'changeDistress':
                     await setDistressPin(pin);
                     break;

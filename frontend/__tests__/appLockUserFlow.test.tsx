@@ -12,7 +12,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const store = SecureStore as unknown as { __reset: () => void };
 
-type S = { app_lock: string; distress_wipe_enabled: boolean; distress_wipe_scope: string; theme: string; theme_mode: string };
+type S = { distress_wipe_scope: string; theme: string; theme_mode: string };
 let mockSettingsState: S;
 let mockSetSettings: (s: S) => void;
 jest.mock('@/context/SettingsContext', () => ({
@@ -58,7 +58,7 @@ afterEach(() => jest.restoreAllMocks());
 
 function App() {
     const [s, setS] = useState<S>({
-        app_lock: 'off', distress_wipe_enabled: false, distress_wipe_scope: 'private', theme: 'dark', theme_mode: 'dark',
+        distress_wipe_scope: 'private', theme: 'dark', theme_mode: 'dark',
     });
     mockSettingsState = s;
     mockSetSettings = setS;

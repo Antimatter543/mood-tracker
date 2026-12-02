@@ -58,10 +58,11 @@ import {
  *     itself was never stored,
  *   - leftover plain-text backup files the export wrote into the app's
  *     documents folder, and the picker caches,
- *   - the distress flag itself (`distress_wipe_enabled` -> 'false') and its
- *     selection (`distress_wipe_scope` -> the default), in the same
- *     transaction, so Settings look like an app lock that never had a
- *     distress PIN and a second use cannot fire again.
+ *   - the choice of what to erase (`distress_wipe_scope` -> the default), in
+ *     the same transaction. The distress PIN itself lives in SecureStore and
+ *     is deleted right after this commits (context/AppLock.tsx): if the app
+ *     dies in between, the PIN stays armed and a second use wipes again,
+ *     which is the safe way round.
  *
  * Outside the app's own data (after the app opens, runDistressCleanup): the
  * Health Connect grant is revoked like Settings > Turn off does, and reminders
@@ -268,11 +269,11 @@ export async function wipeSensitiveData(
             entriesRemoved = await changes('DELETE FROM entries');
         }
 
-        // The distress option switches itself off in the same transaction, and
-        // its selection goes back to the default: a custom selection left
-        // behind in Technical details would show the option was set up.
+        // The choice of what to erase goes back to the default in the same
+        // transaction: "Everything" left behind in Technical details would show
+        // the option had been set up.
         await txn.runAsync(
-            `INSERT OR REPLACE INTO user_settings (key, value) VALUES ('distress_wipe_enabled', 'false'), ('distress_wipe_scope', 'private')`
+            `INSERT OR REPLACE INTO user_settings (key, value) VALUES ('distress_wipe_scope', 'private')`
         );
         // And the file cleanup is owed from this commit on: if the app dies
         // before runDistressCleanup finishes, the next start finishes it.

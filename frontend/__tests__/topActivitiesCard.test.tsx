@@ -50,8 +50,6 @@ const mockSettings: Settings = {
     activity_carryover: false,
     date_format: 'dmy',
     reminders: '[]',
-    app_lock: 'off',
-    distress_wipe_enabled: false,
     distress_wipe_scope: 'private',
 };
 

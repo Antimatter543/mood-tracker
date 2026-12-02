@@ -3,6 +3,8 @@
  * the lock screen makes you wait after wrong PINs.
  */
 import {
+    VERIFIED_TIME_FROM,
+    waitStatus,
     BASE_COOLDOWN_MS,
     FREE_ATTEMPTS,
     MAX_COOLDOWN_MS,
@@ -59,6 +61,28 @@ describe('wrong-PIN wait', () => {
         expect(remainingWaitMs(state, 1_000)).toBe(BASE_COOLDOWN_MS);
         expect(remainingWaitMs(state, 1_000 + BASE_COOLDOWN_MS)).toBe(0);
         expect(remainingWaitMs({ failures: 2, lastFailureAt: 1_000 }, 1_000)).toBe(0);
+    });
+
+    it('waitStatus: the internet time wins once known; the phone clock cannot shorten it', () => {
+        const state = { failures: FREE_ATTEMPTS, lastFailureAt: 1_000, trustedAt: 50_000 };
+        // the phone clock a year ahead changes nothing
+        expect(waitStatus(state, 1_000 + 365 * 864e5, 50_000)).toEqual({ kind: 'wait', ms: BASE_COOLDOWN_MS });
+        expect(waitStatus(state, 0, 50_000 + BASE_COOLDOWN_MS)).toEqual({ kind: 'none' });
+    });
+
+    it(`waitStatus: from ${VERIFIED_TIME_FROM} wrong PINs, no internet time means no way through`, () => {
+        const state = { failures: VERIFIED_TIME_FROM, lastFailureAt: 0, trustedAt: null };
+        expect(waitStatus(state, 365 * 864e5, null)).toEqual({ kind: 'offline' });
+        expect(waitStatus({ ...state, trustedAt: 10 }, 0, null)).toEqual({ kind: 'offline' });
+        expect(waitStatus({ ...state, failures: VERIFIED_TIME_FROM - 1 }, 365 * 864e5, null)).toEqual({ kind: 'none' });
+    });
+
+    it('waitStatus: offline below the threshold, a clock set back restarts the wait', () => {
+        const state = { failures: FREE_ATTEMPTS, lastFailureAt: 1_000_000, trustedAt: null };
+        expect(waitStatus(state, 1_000_000 + 10_000, null)).toEqual({ kind: 'wait', ms: BASE_COOLDOWN_MS - 10_000 });
+        // set back a day: the full wait from now, not one stretched into the past
+        expect(waitStatus(state, 1_000_000 - 864e5, null)).toEqual({ kind: 'wait', ms: BASE_COOLDOWN_MS });
+        expect(waitStatus({ ...state, failures: 2 }, 0, null)).toEqual({ kind: 'none' });
     });
 
     it('says how long to wait, and never mentions anything but the PIN', () => {

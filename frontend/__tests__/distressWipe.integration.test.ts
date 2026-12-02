@@ -109,8 +109,7 @@ describeSqlite('distress wipe: real SQLite', () => {
 
         db.raw.exec(`INSERT INTO entry_media (entry_id, file_path) VALUES (1, 'file:///docs/entry_media/a.jpg')`);
         db.raw.exec(`INSERT INTO entry_media (entry_id, file_path) VALUES (3, 'file:///docs/entry_media/b.jpg')`);
-        db.raw.exec(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ('distress_wipe_enabled', 'true')`);
-        db.raw.exec(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ('app_lock', 'pin')`);
+        db.raw.exec(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ('distress_wipe_scope', 'everything')`);
     });
 
     afterEach(() => {
@@ -163,12 +162,11 @@ describeSqlite('distress wipe: real SQLite', () => {
         expect(countRows(db, 'entry_activities', 'entry_id = 3')).toBe(0);
     });
 
-    it('turns the distress option off and leaves the app lock on', async () => {
+    it('puts the choice of what to erase back to the default', async () => {
         await wipeSensitiveData(db as never);
         const get = (k: string) =>
             (db.raw.prepare('SELECT value FROM user_settings WHERE key = ?').get(k) as { value: string }).value;
-        expect(get('distress_wipe_enabled')).toBe('false');
-        expect(get('app_lock')).toBe('pin');
+        expect(get('distress_wipe_scope')).toBe('private');
     });
 
     it('switches secure_delete on for the write connection before deleting', async () => {
@@ -255,9 +253,9 @@ describeSqlite('distress wipe: real SQLite', () => {
         expect(countRows(db, 'entry_media')).toBe(2);
         expect(countRows(db, 'activity_groups', `name = 'Therapy'`)).toBe(1);
         expect(countRows(db, 'health_metrics')).toBe(1);
-        // the switch itself still turns off: it fired
-        expect((db.raw.prepare(`SELECT value FROM user_settings WHERE key='distress_wipe_enabled'`).get() as { value: string }).value)
-            .toBe('false');
+        // the choice still goes back to the default: it fired
+        expect((db.raw.prepare(`SELECT value FROM user_settings WHERE key='distress_wipe_scope'`).get() as { value: string }).value)
+            .toBe('private');
     });
 
     it('keeping notes but erasing stars touches only the stars', async () => {

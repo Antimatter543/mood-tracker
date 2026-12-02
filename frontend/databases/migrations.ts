@@ -375,17 +375,15 @@ export const migrations: Migration[] = [
         }
     },
     {
-        // App lock ('off' | 'device' | 'pin') and its optional distress PIN
-        // with what it erases. All opt-in / default, so an upgrading user sees
-        // no change. Key-value rows only, no schema change; seeded for
-        // explicitness like migrations 4, 7, 10 and 15. Registry entries:
-        // databases/settings.ts. Gate: context/AppLock.tsx. Wipe:
-        // databases/distressWipe.ts.
+        // What the distress PIN erases (lib/distressScope.ts), default
+        // 'private'. Key-value row only, no schema change; seeded for
+        // explicitness like migrations 4, 7, 10 and 15. The app lock itself
+        // is not in SQLite (lib/pinStore.ts).
         version: 16,
         up: async (db: SQLiteDatabase) => {
             await db.runAsync(`
                 INSERT OR IGNORE INTO user_settings (key, value)
-                VALUES ('app_lock', 'off'), ('distress_wipe_enabled', 'false'), ('distress_wipe_scope', 'private')
+                VALUES ('distress_wipe_scope', 'private')
             `);
         }
     }

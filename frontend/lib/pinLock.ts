@@ -44,12 +44,73 @@ export function cooldownMs(failures: number): number {
     return Math.min(MAX_COOLDOWN_MS, BASE_COOLDOWN_MS * 2 ** steps);
 }
 
-/** Milliseconds left to wait at `nowMs` (0 = may try now). */
+/**
+ * WHICH CLOCK times the wait, and why (the wait is the only thing between a
+ * 4 to 8 digit PIN and someone typing all of them):
+ *
+ * The phone's clock alone is not enough. Whoever holds the unlocked phone can
+ * set it forward in Android's settings and every wait is over at once: 10 000
+ * four-digit PINs then take about a day of patient typing instead of about 100
+ * days of 15-minute waits. So:
+ *
+ *   - from the first wait (FREE_ATTEMPTS wrong PINs) the app asks the internet
+ *     for the time (lib/trustedTime.ts, over HTTPS) and times the wait with
+ *     it whenever it gets an answer;
+ *   - from VERIFIED_TIME_FROM wrong PINs on, ONLY that time counts: without
+ *     internet the wait does not run out. Offline guessing with a changed
+ *     clock (or a phone kept in airplane mode on purpose) stops there;
+ *   - below that, offline, the phone's clock is used, and a clock set BACK
+ *     restarts the wait instead of stretching it backwards.
+ *
+ * Why not simply count the wait down while the lock screen is open (a clock
+ * nobody can change)? Because then a wait only passes with SoulSync open in
+ * front of you, so an owner who mistyped would have to stare at the lock
+ * screen for 15 minutes. Why not always require internet? Because the first
+ * few waits must work on a plane. The threshold keeps both: an owner never
+ * mistypes their PIN 10 times, someone guessing always does.
+ *
+ * What it does not cover: this protects the lock screen. Someone who can read
+ * the phone's storage directly (a rooted or forensically unlocked phone) is
+ * stopped by the Android Keystore, not by this wait.
+ */
+export const VERIFIED_TIME_FROM = 10;
+
+export type WaitStatus = { kind: 'none' } | { kind: 'wait'; ms: number } | { kind: 'offline' };
+
+/**
+ * Whether a PIN may be tried now. `trustedNowMs`: the internet time, or null
+ * when it could not be fetched. `state.trustedAt` is the internet time when
+ * the current wait started (null while none was fetched yet: the caller
+ * stores the first one it gets, and the wait counts from then).
+ */
+export function waitStatus(
+    state: { failures: number; lastFailureAt: number; trustedAt: number | null },
+    wallNowMs: number,
+    trustedNowMs: number | null
+): WaitStatus {
+    const wait = cooldownMs(state.failures);
+    if (!wait) return { kind: 'none' };
+    let left: number;
+    if (trustedNowMs !== null && state.trustedAt !== null) {
+        left = state.trustedAt + wait - trustedNowMs;
+    } else if (state.failures >= VERIFIED_TIME_FROM) {
+        return { kind: 'offline' };
+    } else {
+        // A clock set back must not stretch the wait into the past.
+        const start = Math.min(state.lastFailureAt, wallNowMs);
+        left = start + wait - wallNowMs;
+    }
+    return left > 0 ? { kind: 'wait', ms: left } : { kind: 'none' };
+}
+
+/** Milliseconds left by the phone's clock alone (the on-screen countdown; 0 = may try now). */
 export function remainingWaitMs(state: { failures: number; lastFailureAt: number }, nowMs: number): number {
     const wait = cooldownMs(state.failures);
     if (!wait) return 0;
-    return Math.max(0, state.lastFailureAt + wait - nowMs);
+    return Math.max(0, Math.min(state.lastFailureAt, nowMs) + wait - nowMs);
 }
+
+export const OFFLINE_WAIT_MESSAGE = 'Too many wrong PINs. Connect to the internet to try again.';
 
 /** The countdown on the lock screen moves in steps of this many seconds. */
 export const WAIT_STEP_S = 5;

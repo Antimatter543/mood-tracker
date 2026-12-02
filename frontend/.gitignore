@@ -5,6 +5,8 @@ node_modules/
 android/
 # ...but not the native code of our local Expo modules (modules/*/android)
 !/modules/*/android/
+# ...minus their Gradle output
+/modules/*/android/build/
 # Expo
 .expo/
 dist/
