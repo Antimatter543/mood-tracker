@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, LayoutChangeEvent } from 'react-native';
 import Svg, { Path, Circle, Defs, LinearGradient, Stop, Line } from 'react-native-svg';
 import { useThemeColors } from '@/styles/global';
-import { moodColor, lowMoodColor } from '@/components/timeline/moodColor';
+import { moodColor, lowMoodColor, mirroredMoodColor } from '@/components/timeline/moodColor';
 import {
     buildChartGeometry,
     type ChartDims,
@@ -100,8 +100,10 @@ export const MoodWeekChart: React.FC<MoodWeekChartProps> = ({
     );
 
     const geo = useMemo(() => buildChartGeometry(data, dims), [data, dims]);
-    const grid = useMemo(() => [0, 2, 4, 6, 8, 10].map((value) =>
-            ({y: Math.round((height - value * height / 10) * 10) / 10, label: value.toString()})), [height]);
+    const grid = useMemo(() => [0, 2, 4, 6, 8, 10].map((value) => {
+        const h = dims.height - (dims.padTop + dims.padBottom);
+        return {y: Math.round((h - value * h / 10) * 10) / 10 + dims.padTop, label: value.toString()}
+    }), [dims]);
 
     // Dot colors come from the canonical mood ramp so the chart matches the
     // timeline/heatmap. The accent drives the line + area gradient.
@@ -134,14 +136,9 @@ export const MoodWeekChart: React.FC<MoodWeekChartProps> = ({
                                     y1={g.y}
                                     x2={width}
                                     y2={g.y}
-                                    stroke={
-                                        Number.parseInt(g.label) <= 4
-                                            ? negativeColor
-                                            : Number.parseInt(g.label) >= 6
-                                              ? moodColor(Number(g.label), colors.accent, colors.border)
-                                              : colors.border
-                                    }
-                                    strokeOpacity={0.8}
+                                    stroke={mirroredMoodColor(Number.parseInt(g.label),
+                                            colors.accent, negativeColor, colors.grid,
+                                            0.3, 0.7, true)}
                                     strokeWidth={1.3}
                                 />
                             </React.Fragment>

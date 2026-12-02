@@ -330,14 +330,17 @@ export const sparklinePoints = (
     values: number[],
     width: number,
     height: number,
+    padding: number = 0,
 ): { x: number; y: number }[] => {
     const vals = finiteMoods(values);
-    if (vals.length === 0 || !(width > 0) || !(height > 0)) return [];
+    const w = width - 2 * padding;
+    const h = height - 2 * padding;
+    if (vals.length === 0 || !(w > 0) || !(h > 0)) return [];
     const n = vals.length;
     return vals.map((v, i) => {
         const clamped = Math.min(10, Math.max(0, v));
-        const x = n === 1 ? width / 2 : (i / (n - 1)) * width;
-        const y = height - (clamped / 10) * height;
+        const x = n === 1 ? w / 2 + padding : (i / (n - 1)) * w + padding;
+        const y = h - (clamped / 10) * h + padding;
         return { x: round1(x), y: round1(y) };
     });
 };

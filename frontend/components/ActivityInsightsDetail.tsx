@@ -12,13 +12,12 @@ import Feather from '@expo/vector-icons/Feather';
 import { Svg, Polyline, Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
-
 import { ThemeColors, useThemeColors } from '@/styles/global';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { Card } from '@/components/Card';
 import { ActivityIcon } from '@/components/activityIcon';
 import { Activity, ActivityGroup } from '@/components/types';
-import { moodColor, lowMoodColor } from '@/components/timeline/moodColor';
+import { moodColor, lowMoodColor, mirroredMoodColor } from '@/components/timeline/moodColor';
 import PeriodSwipe from '@/components/PeriodSwipe';
 import {
     ENTRIES_FOR_ACTIVITY_IN_RANGE,
@@ -49,6 +48,7 @@ type FeatherName = React.ComponentProps<typeof Feather>['name'];
 /** Minimum distinct logged days before the optional trend sparkline is worth it. */
 const MIN_TREND_DAYS = 6;
 const SPARK_HEIGHT = 96;
+const SPARK_PADDING = 2;
 const HISTOGRAM_HEIGHT = 132;
 
 type DetailData = {
@@ -570,8 +570,11 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
     const colors = useThemeColors();
     const negativeColor = lowMoodColor(colors.isDark);
     const [width, setWidth] = useState(0);
-    const points = sparklinePoints(values, width, SPARK_HEIGHT);
-    const grid =[0, 2, 4, 6, 8, 10].map((value) =>({y: Math.round((SPARK_HEIGHT - value * SPARK_HEIGHT / 10) * 10) / 10, label: value.toString()}));
+    const points = sparklinePoints(values, width, SPARK_HEIGHT, SPARK_PADDING);
+    const grid = [0, 2, 4, 6, 8, 10].map((value) => {
+        const h = SPARK_HEIGHT - 2 * SPARK_PADDING;
+        return {y: Math.round((h - value * h / 10) * 10) / 10 + SPARK_PADDING, label: value.toString()}
+    });
     const pointsStr = points.map((p) => `${p.x},${p.y}`).join(' ');
     return (
         <View
@@ -592,14 +595,9 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
                                 y1={g.y}
                                 x2={width}
                                 y2={g.y}
-                                stroke={
-                                    Number.parseInt(g.label) <= 4
-                                        ? negativeColor
-                                        : Number.parseInt(g.label) >= 6
-                                          ? moodColor(Number(g.label), colors.accent, colors.border)
-                                          : colors.border
-                                }
-                                strokeOpacity={0.8}
+                                stroke={mirroredMoodColor(Number.parseInt(g.label),
+                                            colors.accent, negativeColor, colors.grid,
+                                            0.3, 0.7, true)}
                                 strokeWidth={1.3}
                             />
                         </React.Fragment>

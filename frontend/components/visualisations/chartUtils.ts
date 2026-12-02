@@ -28,6 +28,25 @@ export const parseColor = (color: string): { r: number, g: number, b: number, a:
         return null;
 };
 
+/**
+ * Alpha-blends foreground `color` over `background` color, returning the resulting color as an rgb string.
+ * 
+ * @param color 
+ * @param background 
+ * @returns alpha-blended color of `color` over `background`, or `color` if either fails to parse
+ */
+export const alphaBlend = (color: string, background: string): string => {
+    const fg = parseColor(color);
+    const bg = parseColor(background);
+    if (!fg || !bg) return color; // fallback to original color if parsing fails
+    
+    const alpha = fg.a / 255;
+    const r = Math.round(fg.r * alpha + bg.r * (1 - alpha));
+    const g = Math.round(fg.g * alpha + bg.g * (1 - alpha));
+    const b = Math.round(fg.b * alpha + bg.b * (1 - alpha));
+    return `rgb(${r}, ${g}, ${b})`;
+}
+
 // The last 7 LOCAL days (today + the 6 before it), oldest first, as
 // "YYYY-MM-DD". Keyed via localDateString — NOT `toISOString().split('T')[0]`,
 // which returns the UTC day and would name the wrong day for users east/west of

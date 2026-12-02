@@ -7,7 +7,7 @@ import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { Card } from '@/components/Card';
 import InfoBubble from '../InfoBubble';
 import { useTimeframe } from '@/context/TimeframeContext';
-import { moodColor } from '@/components/timeline/moodColor';
+import { moodBarColor } from '@/components/timeline/moodColor';
 import { DOW_MOOD_PATTERN } from './queries';
 import {
   buildDowPatternData,
@@ -223,7 +223,7 @@ const DailyMoodChart = () => {
                   x2={width - PAD_RIGHT}
                   y1={line.y}
                   y2={line.y}
-                  stroke={colors.border}
+                  stroke={colors.grid}
                   strokeOpacity={GRIDLINE_OPACITY}
                   strokeWidth={1}
                 />
@@ -250,7 +250,7 @@ const DailyMoodChart = () => {
                 <Fragment key={`bar-${bar.index}`}>
                   <Path
                     d={topRoundedRectPath(bar.x, bar.y, bar.width, bar.height, BAR_RADIUS)}
-                    fill={moodColor(bar.value, accent, colors.overlays.tag)}
+                    fill={moodBarColor(bar.value, accent, colors.overlays.tag, colors.cardBackground)}
                   />
                   <SvgText
                     x={bar.x + bar.width / 2}
