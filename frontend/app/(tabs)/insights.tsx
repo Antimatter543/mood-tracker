@@ -175,7 +175,7 @@ export default function InsightsScreen() {
     const colors = useThemeColors();
     const styles = useStyles(colors);
     const db = useSQLiteContext();
-    const { periodLabel, periodWindow } = useTimeframe();
+    const { periodLabel, periodWindow, timeframe, isCustom } = useTimeframe();
     const { settings } = useSettings();
     const carryover = settings.activity_carryover;
     const [data, setData] = useState<Insights | null>(null);
@@ -308,6 +308,16 @@ export default function InsightsScreen() {
     // Focus-aware refetch (replaces useEffect([db, refreshCount])): always
     // reloads when this tab regains focus AND live-updates while focused.
     useDataRefresh(load, [db, periodWindow, carryover]);
+
+    // Nothing on All Time = an empty database: the first-run state, no picker.
+    if (data && data.totalEntries === 0 && timeframe === 'alltime' && !isCustom) {
+        return (
+            <Layout>
+                {INSIGHTS_HEADER}
+                <EmptyState />
+            </Layout>
+        );
+    }
 
     if (data && data.totalEntries === 0) {
         return (

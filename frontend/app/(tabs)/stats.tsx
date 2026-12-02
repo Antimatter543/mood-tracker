@@ -118,6 +118,18 @@ const StatisticsContent = () => {
 
   // Empty period (for a brand-new user that's also an empty database): one
   // calm empty state instead of a wall of empty charts.
+  // Nothing on All Time = an empty database: a brand-new user. Keep the
+  // calm first-run state (no picker: there is no other period to look at).
+  if (!hasEntries && timeframe === 'alltime' && !isCustom) {
+    return (
+      <EmptyState
+        icon="bar-chart-2"
+        title="No data yet"
+        subtitle="Log your mood to see your statistics. Your charts and patterns will appear here."
+      />
+    );
+  }
+
   if (!hasEntries) {
     return (
       <View style={styles.container}>

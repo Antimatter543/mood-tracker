@@ -11,6 +11,8 @@
  *   3. The picker (length pills + range) sits at the top of BOTH screens.
  *   4. The app opens on All Time, so a user who stopped logging for weeks sees
  *      their history, not "No entries for <last month>".
+ *   5. A brand-new install (empty database, so empty All Time) keeps the
+ *      first-run empty state the smoke flow 01 checks, with no picker.
  *
  * Chart cards are stubbed: each has its own tests, and this file is about the
  * screen's gate and header, which only read the entry count and the period.
@@ -115,9 +117,18 @@ describeSqlite('Statistics and Insights follow the shared period', () => {
     afterEach(() => unfreezeNow());
 
     describe.each([
-        ['Statistics', Stats],
-        ['Insights', Insights],
-    ] as const)('%s', (_name, Screen) => {
+        ['Statistics', Stats, 'No data yet'],
+        ['Insights', Insights, 'No Entries Yet'],
+    ] as const)('%s', (_name, Screen, firstRunTitle) => {
+        it('shows the first-run empty state, without a picker, on an empty database', async () => {
+            await renderScreen(Screen);
+
+            await waitFor(() => expect(screen.getByText(firstRunTitle)).toBeTruthy());
+            // All Time is everything there is: no other period to pick.
+            expect(screen.queryByTestId('timeframe-selector')).toBeNull();
+            expect(screen.queryByText(/^No entries for/)).toBeNull();
+        });
+
         it("counts a brand-new user's entries from today, on the default (All Time) period", async () => {
             // Morning and late evening of the frozen "today": both inside the
             // range, which must end at the END of today, not its start.
