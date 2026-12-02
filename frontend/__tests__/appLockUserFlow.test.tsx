@@ -12,7 +12,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const store = SecureStore as unknown as { __reset: () => void };
 
-type S = { app_lock_enabled: boolean; distress_wipe_enabled: boolean; distress_wipe_scope: string; theme: string; theme_mode: string };
+type S = { app_lock: string; distress_wipe_enabled: boolean; distress_wipe_scope: string; theme: string; theme_mode: string };
 let mockSettingsState: S;
 let mockSetSettings: (s: S) => void;
 jest.mock('@/context/SettingsContext', () => ({
@@ -58,7 +58,7 @@ afterEach(() => jest.restoreAllMocks());
 
 function App() {
     const [s, setS] = useState<S>({
-        app_lock_enabled: false, distress_wipe_enabled: false, distress_wipe_scope: '{}', theme: 'dark', theme_mode: 'dark',
+        app_lock: 'off', distress_wipe_enabled: false, distress_wipe_scope: 'private', theme: 'dark', theme_mode: 'dark',
     });
     mockSettingsState = s;
     mockSetSettings = setS;
@@ -94,12 +94,12 @@ const waitUnlock = () => act(async () => {
 const setUp = async (appPin: string, distressPin: string) => {
     const view = await render(<App />);
     await act(async () => {});
-    await fireEvent(view.getByTestId('app-lock-switch'), 'valueChange', true);
+    await fireEvent.press(view.getByTestId('app-lock-method-pin'));
     await choosePin(view, appPin);
     await waitFor(() => expect(view.getByTestId('distress-wipe-switch')).toBeTruthy());
     await fireEvent(view.getByTestId('distress-wipe-switch'), 'valueChange', true);
     await choosePin(view, distressPin);
-    await waitFor(() => expect(view.getByTestId('distress-wipe-hint')).toBeTruthy());
+    await waitFor(() => expect(view.getByTestId('distress-wipe-switch').props.value).toBe(true));
     return view;
 };
 

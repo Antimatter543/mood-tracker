@@ -126,4 +126,11 @@ describe('pin store', () => {
         await writeFailures({ failures: 0, lastFailureAt: 0 });
         expect(await readFailures()).toEqual({ failures: 0, lastFailureAt: 0 });
     });
+
+    it('an unreadable PIN is not "no PIN": it never reads as missing', async () => {
+        const { appPinState } = jest.requireActual('@/lib/pinStore');
+        await SecureStore.setItemAsync('app_lock_pins_v2', 'not json');
+        expect(await appPinState()).toBe('unreadable');
+        expect(await checkPin('2468')).toBe('wrong');
+    });
 });

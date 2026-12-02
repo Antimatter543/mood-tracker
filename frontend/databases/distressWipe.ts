@@ -272,7 +272,7 @@ export async function wipeSensitiveData(
         // its selection goes back to the default: a custom selection left
         // behind in Technical details would show the option was set up.
         await txn.runAsync(
-            `INSERT OR REPLACE INTO user_settings (key, value) VALUES ('distress_wipe_enabled', 'false'), ('distress_wipe_scope', '{}')`
+            `INSERT OR REPLACE INTO user_settings (key, value) VALUES ('distress_wipe_enabled', 'false'), ('distress_wipe_scope', 'private')`
         );
         // And the file cleanup is owed from this commit on: if the app dies
         // before runDistressCleanup finishes, the next start finishes it.

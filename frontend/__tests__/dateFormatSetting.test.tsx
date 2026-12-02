@@ -43,9 +43,9 @@ const baseSettings: Settings = {
     activity_carryover: false,
     date_format: 'system',
     reminders: '[]',
-    app_lock_enabled: false,
+    app_lock: 'off',
     distress_wipe_enabled: false,
-    distress_wipe_scope: '{}',
+    distress_wipe_scope: 'private',
 };
 
 const renderSettings = () =>

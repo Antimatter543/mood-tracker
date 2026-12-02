@@ -1,7 +1,8 @@
 /**
- * Settings > Privacy & security (components/AppLockSection.tsx): the app lock
- * is a PIN (typed twice), the distress PIN is a second PIN behind a short
- * confirmation, and the advanced selection lives behind Technical details.
+ * Settings > App lock (components/AppLockSection.tsx): Off, the phone's own
+ * unlock, or SoulSync's PIN (typed twice). Only the PIN offers the distress
+ * PIN, a second PIN behind a short confirmation; what it erases is one choice
+ * behind Technical details.
  *
  * Real: the card, PinSetupDialog, PinPad, lib/pinStore (in-memory SecureStore). Fake: the settings store.
  * RNTL v14: render / fireEvent are awaited (tasks/lessons.md 2026-08-29).
@@ -11,13 +12,12 @@ import { Alert, StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { APP_LOCK_COPY } from '@/lib/appLock';
-import { DEFAULT_DISTRESS_SCOPE, DISTRESS_CATEGORIES, DISTRESS_CATEGORY_COPY, keptSummary } from '@/lib/distressScope';
 import { checkPin, setAppPin } from '@/lib/pinStore';
 import { findNodes } from '@/testing/rntl';
 
 const store = SecureStore as unknown as { __reset: () => void };
 
-type S = { app_lock_enabled: boolean; distress_wipe_enabled: boolean; distress_wipe_scope: string; theme: string; theme_mode: string };
+type S = { app_lock: string; distress_wipe_enabled: boolean; distress_wipe_scope: string; theme: string; theme_mode: string };
 const mockUpdateSetting = jest.fn();
 let mockSettingsState: S;
 let mockSetSettings: (s: S) => void;
@@ -30,6 +30,12 @@ jest.mock('@/context/SettingsContext', () => ({
             mockSetSettings(mockSettingsState);
         },
     }),
+}));
+
+let mockDeviceAuth: 'ok' | 'failed' | 'no_lock' = 'ok';
+const mockConfirmDeviceAuth = jest.fn(async () => mockDeviceAuth);
+jest.mock('@/context/AppLock', () => ({
+    useAppLock: () => ({ confirmDeviceAuth: mockConfirmDeviceAuth }),
 }));
 
 import { AppLockSection } from '@/components/AppLockSection';
@@ -57,9 +63,9 @@ const openDetails = async (view: View) => {
 
 function Harness({ initial }: { initial: Partial<S> }) {
     const [s, setS] = useState<S>({
-        app_lock_enabled: false,
+        app_lock: 'off',
         distress_wipe_enabled: false,
-        distress_wipe_scope: '{}',
+        distress_wipe_scope: 'private',
         theme: 'dark',
         theme_mode: 'dark',
         ...initial,
@@ -81,6 +87,8 @@ let alertAnswer: string | null = null;
 beforeEach(() => {
     store.__reset();
     mockUpdateSetting.mockClear();
+    mockConfirmDeviceAuth.mockClear();
+    mockDeviceAuth = 'ok';
     alertAnswer = null;
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(((_t: string, _m: string, buttons?: AlertButton[]) => {
         if (alertAnswer) buttons?.find(b => b.text === alertAnswer)?.onPress?.();
@@ -89,24 +97,36 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('AppLockSection', () => {
-    it('defaults: lock off, no distress option', async () => {
+    const selected = (view: View, m: string) =>
+        view.getByTestId(`app-lock-method-${m}`).props.accessibilityState.selected;
+
+    it('defaults: Off selected, no PIN links, no distress option', async () => {
         const view = await render(<Harness initial={{}} />);
-        expect(view.getByTestId('app-lock-switch').props.value).toBe(false);
+        expect(view.getByText(APP_LOCK_COPY.title)).toBeTruthy();
+        expect(selected(view, 'off')).toBe(true);
+        expect(view.queryByTestId('app-lock-change-pin')).toBeNull();
         expect(view.queryByTestId('distress-wipe-switch')).toBeNull();
     });
 
-    it('turning the lock on asks for a PIN twice, stores it, and only then turns on', async () => {
+    it('the choice says the SoulSync PIN comes with an optional distress PIN', async () => {
         const view = await render(<Harness initial={{}} />);
-        await fireEvent(view.getByTestId('app-lock-switch'), 'valueChange', true);
+        expect(view.getByText(APP_LOCK_COPY.methods.pin.detail)).toBeTruthy();
+        expect(APP_LOCK_COPY.methods.pin.detail).toMatch(/optional distress PIN/);
+    });
+
+    it('SoulSync PIN asks for a PIN twice, stores it, and only then turns on', async () => {
+        const view = await render(<Harness initial={{}} />);
+        await fireEvent.press(view.getByTestId('app-lock-method-pin'));
         expect(mockUpdateSetting).not.toHaveBeenCalled();
         await choosePin(view, '2468');
-        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock_enabled', true));
+        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock', 'pin'));
         expect(await checkPin('2468')).toBe('app');
+        expect(view.getByTestId('distress-wipe-switch')).toBeTruthy();
     });
 
     it('a mismatched confirmation starts over and turns nothing on', async () => {
         const view = await render(<Harness initial={{}} />);
-        await fireEvent(view.getByTestId('app-lock-switch'), 'valueChange', true);
+        await fireEvent.press(view.getByTestId('app-lock-method-pin'));
         await waitFor(() => expect(view.getByTestId('pin-setup')).toBeTruthy());
         await typePin(view, '2468');
         await typePin(view, '1357');
@@ -114,31 +134,88 @@ describe('AppLockSection', () => {
         expect(mockUpdateSetting).not.toHaveBeenCalled();
     });
 
-    it('cancelling the PIN setup leaves the lock off', async () => {
+    it('cancelling the PIN setup keeps the previous choice', async () => {
         const view = await render(<Harness initial={{}} />);
-        await fireEvent(view.getByTestId('app-lock-switch'), 'valueChange', true);
+        await fireEvent.press(view.getByTestId('app-lock-method-pin'));
         await waitFor(() => expect(view.getByTestId('pin-setup')).toBeTruthy());
         await fireEvent.press(view.getByTestId('pin-setup-close'));
         await waitFor(() => expect(view.queryByTestId('pin-setup')).toBeNull());
-        expect(view.getByTestId('app-lock-switch').props.value).toBe(false);
+        expect(selected(view, 'off')).toBe(true);
     });
 
-    it('setting the app PIN says a forgotten PIN cannot be reset', async () => {
+    it('setting the PIN says a forgotten PIN cannot be reset', async () => {
         const view = await render(<Harness initial={{}} />);
-        await fireEvent(view.getByTestId('app-lock-switch'), 'valueChange', true);
+        await fireEvent.press(view.getByTestId('app-lock-method-pin'));
         await waitFor(() => expect(view.getByTestId('pin-setup')).toBeTruthy());
-        expect(view.getByTestId('pin-setup-note').props.children).toMatch(/no way to reset a forgotten PIN/);
+        expect(view.getByTestId('pin-setup-note').props.children).toMatch(/can't be reset/);
     });
 
-    it('distress PIN: short confirmation, then a second PIN that must differ from the app PIN', async () => {
+    it('Phone unlock turns on only after a successful system prompt, and shows no distress option', async () => {
+        const view = await render(<Harness initial={{}} />);
+        await fireEvent.press(view.getByTestId('app-lock-method-device'));
+        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock', 'device'));
+        expect(mockConfirmDeviceAuth).toHaveBeenCalledTimes(1);
+        expect(selected(view, 'device')).toBe(true);
+        expect(view.queryByTestId('distress-wipe-switch')).toBeNull();
+        expect(view.queryByTestId('distress-details-toggle')).toBeNull();
+        expect(view.queryByTestId('app-lock-change-pin')).toBeNull();
+    });
+
+    it('a cancelled system prompt keeps the previous choice', async () => {
+        mockDeviceAuth = 'failed';
+        const view = await render(<Harness initial={{}} />);
+        await fireEvent.press(view.getByTestId('app-lock-method-device'));
+        await waitFor(() => expect(mockConfirmDeviceAuth).toHaveBeenCalled());
+        expect(mockUpdateSetting).not.toHaveBeenCalled();
+        expect(selected(view, 'off')).toBe(true);
+    });
+
+    it('a phone without a screen lock says so and keeps the previous choice', async () => {
+        mockDeviceAuth = 'no_lock';
+        const view = await render(<Harness initial={{}} />);
+        await fireEvent.press(view.getByTestId('app-lock-method-device'));
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(APP_LOCK_COPY.noDeviceLockTitle, APP_LOCK_COPY.noDeviceLock));
+        expect(mockUpdateSetting).not.toHaveBeenCalled();
+    });
+
+    it('switching from the PIN to Phone unlock forgets both PINs and the distress PIN', async () => {
+        await setAppPin('2468');
+        const { setDistressPin } = jest.requireActual('@/lib/pinStore');
+        await setDistressPin('9999');
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
+        await fireEvent.press(view.getByTestId('app-lock-method-device'));
+        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock', 'device'));
+        expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_enabled', false);
+        expect(await checkPin('2468')).toBe('wrong');
+        expect(await checkPin('9999')).toBe('wrong');
+    });
+
+    it('switching from Phone unlock to the PIN needs a new PIN first', async () => {
+        const view = await render(<Harness initial={{ app_lock: 'device' }} />);
+        await fireEvent.press(view.getByTestId('app-lock-method-pin'));
+        await choosePin(view, '2468');
+        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock', 'pin'));
+        expect(await checkPin('2468')).toBe('app');
+    });
+
+    it('Off forgets both PINs and turns distress off', async () => {
+        await setAppPin('2468');
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
+        await fireEvent.press(view.getByTestId('app-lock-method-off'));
+        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock', 'off'));
+        expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_enabled', false);
+        expect(await checkPin('2468')).toBe('wrong');
+    });
+
+    it('distress PIN: short confirmation, then a second PIN that must differ from the PIN', async () => {
         await setAppPin('2468');
         alertAnswer = 'Choose PIN';
-        const view = await render(<Harness initial={{ app_lock_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin' }} />);
         await fireEvent(view.getByTestId('distress-wipe-switch'), 'valueChange', true);
         await waitFor(() => expect(alertSpy).toHaveBeenCalled());
         const [title, message] = alertSpy.mock.calls.at(-1)!;
         expect(title).toBe(APP_LOCK_COPY.distressWarningTitle);
-        expect(message).toMatch(/notes, photos and other private details/);
+        expect(message).toBe(APP_LOCK_COPY.distressWarning);
 
         await waitFor(() => expect(view.getByTestId('pin-setup')).toBeTruthy());
         await typePin(view, '2468'); // the app PIN: refused
@@ -147,13 +224,12 @@ describe('AppLockSection', () => {
         await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_enabled', true));
         expect(await checkPin('9999')).toBe('distress');
         expect(await checkPin('2468')).toBe('app');
-        expect(view.getByTestId('distress-wipe-hint')).toBeTruthy();
     });
 
     it('Cancel on the confirmation sets no distress PIN', async () => {
         await setAppPin('2468');
         alertAnswer = 'Cancel';
-        const view = await render(<Harness initial={{ app_lock_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin' }} />);
         await fireEvent(view.getByTestId('distress-wipe-switch'), 'valueChange', true);
         await waitFor(() => expect(alertSpy).toHaveBeenCalled());
         expect(view.queryByTestId('pin-setup')).toBeNull();
@@ -164,24 +240,15 @@ describe('AppLockSection', () => {
         await setAppPin('2468');
         const { setDistressPin } = jest.requireActual('@/lib/pinStore');
         await setDistressPin('9999');
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
         await fireEvent(view.getByTestId('distress-wipe-switch'), 'valueChange', false);
         await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_enabled', false));
         expect(await checkPin('9999')).toBe('wrong');
     });
 
-    it('turning the lock off forgets both PINs and turns distress off', async () => {
+    it('Change PIN replaces the PIN', async () => {
         await setAppPin('2468');
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
-        await fireEvent(view.getByTestId('app-lock-switch'), 'valueChange', false);
-        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock_enabled', false));
-        expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_enabled', false);
-        expect(await checkPin('2468')).toBe('wrong');
-    });
-
-    it('Change PIN replaces the app PIN', async () => {
-        await setAppPin('2468');
-        const view = await render(<Harness initial={{ app_lock_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin' }} />);
         await fireEvent.press(view.getByTestId('app-lock-change-pin'));
         await choosePin(view, '1357');
         await waitFor(async () => expect(await checkPin('1357')).toBe('app'));
@@ -192,30 +259,26 @@ describe('AppLockSection', () => {
         await setAppPin('2468');
         const { setDistressPin } = jest.requireActual('@/lib/pinStore');
         await setDistressPin('9999');
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
-        expect(view.getByTestId('app-lock-change-pin')).toBeTruthy();
-        expect(view.getByText(APP_LOCK_COPY.changePin)).toBeTruthy();
-        expect(view.getByText(APP_LOCK_COPY.changeDistressPin)).toBeTruthy();
-        // render order: app lock switch < Change app PIN < distress switch < Change distress PIN
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
         const ids = findNodes(view.toJSON(), n => typeof n.props?.testID === 'string').map(n => n.props!.testID as string);
         const at = (id: string) => ids.indexOf(id);
-        expect(at('app-lock-switch')).toBeLessThan(at('app-lock-change-pin'));
+        expect(at('app-lock-method-pin')).toBeLessThan(at('app-lock-change-pin'));
         expect(at('app-lock-change-pin')).toBeLessThan(at('distress-wipe-switch'));
         expect(at('distress-wipe-switch')).toBeLessThan(at('distress-change-pin'));
     });
 
-    it('without a distress PIN there is nothing to change but the app PIN', async () => {
+    it('without a distress PIN there is nothing to change but the PIN', async () => {
         await setAppPin('2468');
-        const view = await render(<Harness initial={{ app_lock_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin' }} />);
         expect(view.getByTestId('app-lock-change-pin')).toBeTruthy();
         expect(view.queryByTestId('distress-change-pin')).toBeNull();
     });
 
-    it('Change distress PIN replaces only the distress PIN and must differ from the app PIN', async () => {
+    it('Change distress PIN replaces only the distress PIN and must differ from the PIN', async () => {
         await setAppPin('2468');
         const { setDistressPin } = jest.requireActual('@/lib/pinStore');
         await setDistressPin('9999');
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
         await fireEvent.press(view.getByTestId('distress-change-pin'));
         await waitFor(() => expect(view.getByTestId('pin-setup')).toBeTruthy());
         await typePin(view, '2468'); // the app PIN: refused
@@ -229,11 +292,11 @@ describe('AppLockSection', () => {
         expect(mockUpdateSetting).not.toHaveBeenCalled();
     });
 
-    it('Change app PIN refuses the distress PIN', async () => {
+    it('Change PIN refuses the distress PIN', async () => {
         await setAppPin('2468');
         const { setDistressPin } = jest.requireActual('@/lib/pinStore');
         await setDistressPin('9999');
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
         await fireEvent.press(view.getByTestId('app-lock-change-pin'));
         await waitFor(() => expect(view.getByTestId('pin-setup')).toBeTruthy());
         await typePin(view, '9999');
@@ -242,19 +305,19 @@ describe('AppLockSection', () => {
         expect(await checkPin('9999')).toBe('distress');
     });
 
-    it('normal users see no category switches: they live behind Technical details', async () => {
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
+    it('what it erases is one choice behind Technical details, private details by default', async () => {
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
         expect(view.queryByTestId('distress-scope')).toBeNull();
         await openDetails(view);
-        for (const c of DISTRESS_CATEGORIES) {
-            expect(view.getByTestId(`distress-scope-${c}`).props.value).toBe(DEFAULT_DISTRESS_SCOPE[c]);
-        }
-        expect(view.getByTestId('distress-kept').props.children).toBe(keptSummary(DEFAULT_DISTRESS_SCOPE));
-        expect(view.getByTestId('distress-why-default').props.children).toBe(APP_LOCK_COPY.distressWhyDefault);
+        expect(view.getByTestId('distress-mode-private').props.accessibilityState.selected).toBe(true);
+        expect(view.getByTestId('distress-mode-everything').props.accessibilityState.selected).toBe(false);
+        await fireEvent.press(view.getByTestId('distress-mode-everything'));
+        await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_scope', 'everything'));
+        await waitFor(() => expect(view.getByTestId('distress-mode-everything').props.accessibilityState.selected).toBe(true));
     });
 
     it('Technical details scrolls under a real finger: its body takes the touch (#43 pattern)', async () => {
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
+        const view = await render(<Harness initial={{ app_lock: 'pin', distress_wipe_enabled: true }} />);
         await openDetails(view);
         const body = view.getByTestId('distress-details-body');
         // Without this, a drag starting on text went to the overlay card's Pressable, not the list.
@@ -267,41 +330,5 @@ describe('AppLockSection', () => {
         expect(card.maxHeight).toBeUndefined();
         expect(card.flexShrink).toBe(1);
         expect(StyleSheet.flatten(scroll.props.style)).toMatchObject({ flexGrow: 0, flexShrink: 1 });
-        // the switches stay at the bottom, after the explanations
-        const ids = findNodes(view.toJSON(), n => typeof n.props?.testID === 'string').map(n => n.props!.testID as string);
-        expect(ids.indexOf('distress-why-default')).toBeLessThan(ids.indexOf('distress-scope-notes'));
-    });
-
-    it('switching a category off stores it, flags a custom selection, and can be reset', async () => {
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
-        await openDetails(view);
-        await fireEvent(view.getByTestId('distress-scope-health'), 'valueChange', false);
-        await waitFor(() => expect(view.getByTestId('distress-scope-health').props.value).toBe(false));
-        expect(JSON.parse(mockUpdateSetting.mock.calls.at(-1)![1]).health).toBe(false);
-        expect(view.getByTestId('distress-custom-scope')).toBeTruthy();
-        await fireEvent.press(view.getByTestId('distress-scope-reset'));
-        await waitFor(() => expect(view.queryByTestId('distress-custom-scope')).toBeNull());
-    });
-
-    it('a custom selection is listed in full in the confirmation', async () => {
-        await setAppPin('2468');
-        alertAnswer = 'Cancel';
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_scope: '{"health":false}' }} />);
-        await fireEvent(view.getByTestId('distress-wipe-switch'), 'valueChange', true);
-        await waitFor(() => expect(alertSpy).toHaveBeenCalled());
-        const message = alertSpy.mock.calls.at(-1)![1] as string;
-        expect(message).toContain(DISTRESS_CATEGORY_COPY.notes.label);
-        expect(message).not.toContain(DISTRESS_CATEGORY_COPY.health.label);
-    });
-
-    it('erasing all entries needs its own confirmation; Cancel keeps it off', async () => {
-        alertAnswer = 'Cancel';
-        const view = await render(<Harness initial={{ app_lock_enabled: true, distress_wipe_enabled: true }} />);
-        await openDetails(view);
-        await fireEvent(view.getByTestId('distress-scope-entries'), 'valueChange', true);
-        await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(
-            APP_LOCK_COPY.eraseEntriesTitle, APP_LOCK_COPY.eraseEntriesWarning, expect.anything(), expect.anything()
-        ));
-        expect(view.getByTestId('distress-scope-entries').props.value).toBe(false);
     });
 });

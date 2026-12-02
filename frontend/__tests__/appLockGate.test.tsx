@@ -13,11 +13,20 @@ import React, { useState } from 'react';
 import { AppState, Text } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
+import * as LocalAuthentication from 'expo-local-authentication';
 
 const store = SecureStore as unknown as { __reset: () => void };
+const auth = LocalAuthentication as unknown as {
+    __reset: () => void;
+    __setLevel: (l: number) => void;
+    __queueResult: (ok: boolean) => void;
+    __holdNextPrompt: () => void;
+    __releasePrompt: () => void;
+    __calls: () => unknown[];
+};
 
 type S = {
-    app_lock_enabled: boolean;
+    app_lock: string;
     distress_wipe_enabled: boolean;
     distress_wipe_scope: string;
     theme: string;
@@ -73,6 +82,7 @@ let appStateListener: ((s: string) => void) | null = null;
 
 beforeEach(async () => {
     store.__reset();
+    auth.__reset();
     mockUpdateSetting.mockClear();
     mockRunDistressWipe.mockClear();
     mockRunDistressCleanup.mockClear();
@@ -99,11 +109,11 @@ function Journal() {
     return <Text testID="journal">my journal</Text>;
 }
 
-function Harness({ initial }: { initial: Partial<S> }) {
+function Harness({ initial, extra }: { initial: Partial<S>; extra?: React.ReactNode }) {
     const [s, setS] = useState<S>({
-        app_lock_enabled: true,
+        app_lock: 'pin',
         distress_wipe_enabled: false,
-        distress_wipe_scope: '{}',
+        distress_wipe_scope: 'private',
         theme: 'dark',
         theme_mode: 'dark',
         ...initial,
@@ -113,6 +123,7 @@ function Harness({ initial }: { initial: Partial<S> }) {
     return (
         <AppLockProvider>
             <Journal />
+            {extra}
         </AppLockProvider>
     );
 }
@@ -139,7 +150,7 @@ const unlocked = async (view: View) => {
 
 describe('app lock gate (PIN)', () => {
     it('lock OFF: no lock screen, ever', async () => {
-        const view = await renderGate({ app_lock_enabled: false });
+        const view = await renderGate({ app_lock: 'off' });
         expect(view.queryByTestId('app-lock-screen')).toBeNull();
         await goBackground();
         await goActive();
@@ -195,15 +206,23 @@ describe('app lock gate (PIN)', () => {
     });
 
     it('every start finishes a wipe cleanup the app did not live to finish', async () => {
-        await renderGate({ app_lock_enabled: false });
+        await renderGate({ app_lock: 'off' });
         expect(mockRunDistressCleanup).toHaveBeenCalledWith({ mock: 'db' });
+    });
+
+    it('a PIN that cannot be read keeps the app locked and the lock on', async () => {
+        await SecureStore.setItemAsync('app_lock_pins_v2', 'not json');
+        const view = await renderGate();
+        await act(async () => {});
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+        expect(mockUpdateSetting).not.toHaveBeenCalledWith('app_lock', 'off');
     });
 
     it('a lock without a stored PIN fails open and turns itself off', async () => {
         store.__reset();
         const view = await renderGate();
         await unlocked(view);
-        expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock_enabled', false);
+        expect(mockUpdateSetting).toHaveBeenCalledWith('app_lock', 'off');
     });
 
     describe('distress PIN', () => {
@@ -221,18 +240,18 @@ describe('app lock gate (PIN)', () => {
 
         it('unlocks like the app PIN, wipes first with the stored selection, then forgets itself', async () => {
             mountCount = 0;
-            const view = await renderGate({ distress_wipe_enabled: true, distress_wipe_scope: '{"health":false}' });
+            const view = await renderGate({ distress_wipe_enabled: true, distress_wipe_scope: 'everything' });
             await typePin(view, '9999');
             await unlocked(view);
             expect(mockRunDistressWipe).toHaveBeenCalledTimes(1);
             const [, scope, opts] = mockRunDistressWipe.mock.calls[0] as [unknown, Record<string, boolean>, { background: boolean }];
-            expect(scope.health).toBe(false);
+            expect(scope.entries).toBe(true);
             expect(scope.notes).toBe(true);
             // Only the fast SQL half is awaited; files and VACUUM run after the app opens.
             expect(opts.background).toBe(true);
             expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_enabled', false);
-            // the selection in Technical details is back to the default too
-            expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_scope', '{}');
+            // the choice in Technical details is back to the default too
+            expect(mockUpdateSetting).toHaveBeenCalledWith('distress_wipe_scope', 'private');
             expect(await checkPin('9999')).toBe('wrong'); // deleted
             expect(await checkPin('2468')).toBe('app'); // the app PIN still works
             expect(mountCount).toBe(2); // the subtree was remounted
@@ -291,7 +310,7 @@ describe('screenshots and the app-switcher preview (FLAG_SECURE)', () => {
     });
 
     it('allowed while the lock is off', async () => {
-        await renderGate({ app_lock_enabled: false });
+        await renderGate({ app_lock: 'off' });
         expect(mockSetSecureWindow).toHaveBeenCalledWith(false);
         expect(mockSetSecureWindow).not.toHaveBeenCalledWith(true);
     });
@@ -303,5 +322,96 @@ describe('no way past the PIN', () => {
         const pressables = findNodes(view.toJSON(), n => typeof n.props?.testID === 'string' && n.props?.accessibilityRole === 'button')
             .map(n => n.props!.testID as string);
         expect(pressables.every(id => id.startsWith('pin-key-'))).toBe(true);
+    });
+});
+
+describe('app lock gate (phone unlock)', () => {
+    it('cold start: locked, the system prompt opens by itself and unlocks', async () => {
+        auth.__holdNextPrompt();
+        const view = await renderGate({ app_lock: 'device' });
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+        expect(view.queryByTestId('pin-key-1')).toBeNull();
+        expect(auth.__calls()).toHaveLength(1);
+        await act(async () => auth.__releasePrompt());
+        await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
+    });
+
+    it('a cancelled prompt stays locked; the Unlock button prompts again', async () => {
+        auth.__queueResult(false);
+        const view = await renderGate({ app_lock: 'device' });
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+        await fireEvent.press(view.getByTestId('app-lock-unlock'));
+        await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
+        expect(auth.__calls()).toHaveLength(2);
+    });
+
+    it('locks on background and prompts by itself on return', async () => {
+        const view = await renderGate({ app_lock: 'device' });
+        await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
+        auth.__queueResult(false);
+        await goBackground();
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+        await goActive();
+        expect(auth.__calls()).toHaveLength(2);
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+    });
+
+    it("the phone's PIN screen sending the app to the background does not lock it again", async () => {
+        auth.__holdNextPrompt();
+        const view = await renderGate({ app_lock: 'device' });
+        await goBackground(); // the system credential activity on top
+        await goActive();
+        expect(auth.__calls()).toHaveLength(1); // no second prompt stacked on the first
+        await act(async () => auth.__releasePrompt());
+        await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
+    });
+
+    it('a phone without any screen lock left opens rather than locking the user out', async () => {
+        auth.__setLevel(0);
+        const view = await renderGate({ app_lock: 'device' });
+        await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
+        expect(auth.__calls()).toHaveLength(0);
+    });
+
+    it('never runs the distress wipe and needs no stored PIN', async () => {
+        store.__reset();
+        const view = await renderGate({ app_lock: 'device', distress_wipe_enabled: true });
+        await waitFor(() => expect(view.queryByTestId('app-lock-screen')).toBeNull());
+        expect(mockRunDistressWipe).not.toHaveBeenCalled();
+        expect(mockUpdateSetting).not.toHaveBeenCalledWith('app_lock', 'off');
+    });
+
+    it('leaving the app with the Settings prompt open locks it once that prompt is cancelled', async () => {
+        let confirm: (() => Promise<string>) | null = null;
+        const { useAppLock } = jest.requireActual('@/context/AppLock');
+        function Grab() {
+            confirm = useAppLock().confirmDeviceAuth;
+            return null;
+        }
+        const view = await render(
+            <Harness initial={{ app_lock: 'pin' }} extra={<Grab />} />
+        );
+        await act(async () => {});
+        await typePin(view, '2468');
+        await unlocked(view);
+        auth.__holdNextPrompt();
+        auth.__queueResult(false);
+        let result: Promise<string> | null = null;
+        await act(async () => {
+            result = confirm!();
+        });
+        await goBackground(); // Home instead of a finger: not locked yet, a prompt is open
+        expect(view.queryByTestId('app-lock-screen')).toBeNull();
+        await act(async () => auth.__releasePrompt());
+        await act(async () => {
+            expect(await result).toBe('failed');
+        });
+        expect(view.getByTestId('app-lock-screen')).toBeTruthy();
+    });
+
+    it('screenshots are blocked with the phone unlock too', async () => {
+        mockSetSecureWindow.mockClear();
+        await renderGate({ app_lock: 'device' });
+        expect(mockSetSecureWindow).toHaveBeenCalledWith(true);
     });
 });

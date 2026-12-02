@@ -252,7 +252,7 @@ describe('importDatabaseData', () => {
         entries: [],
         settings: [
           { key: 'theme', value: 'forest' },
-          { key: 'app_lock_enabled', value: 'true' },
+          { key: 'app_lock', value: 'pin' },
           { key: 'distress_wipe_enabled', value: 'true' },
         ],
       },

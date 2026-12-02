@@ -1,48 +1,33 @@
 /**
- * "Technical details" for the distress PIN (Settings > Privacy & security),
- * the same pattern as the backup-encryption details: the card itself stays
- * short (switch, one sentence, a link), everything else lives here.
- *
- *   1. How it works: the distress PIN, and why nothing on the lock screen
- *      gives it away (lib/appLock.ts DISTRESS_TECH_DETAILS).
- *   2. Why the default keeps the journal: an empty mood tracker can itself
- *      raise suspicion.
- *   3. Advanced: one switch per category (lib/distressScope.ts), what is kept,
- *      and a reset to the default.
+ * "Technical details" for the distress PIN (Settings > App lock), the same
+ * pattern as the backup-encryption details: the card stays short, this holds
+ * how it works (lib/appLock.ts DISTRESS_TECH_DETAILS) and the one choice of
+ * what it erases (lib/distressScope.ts).
  *
  * In-tree overlay (OverlayModal), never a native <Modal> (CLAUDE.md).
  */
 import React, { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { OverlayModal } from '@/components/OverlayModal';
 import { useThemeColors } from '@/styles/global';
-import { APP_LOCK_COPY, DISTRESS_TECH_DETAILS } from '@/lib/appLock';
-import {
-    DISTRESS_CATEGORIES,
-    DISTRESS_CATEGORY_COPY,
-    DistressCategory,
-    DistressScope,
-    isDefaultScope,
-    keptSummary,
-} from '@/lib/distressScope';
+import { DISTRESS_MODE_COPY, DISTRESS_TECH_DETAILS } from '@/lib/appLock';
+import { DISTRESS_MODES, DistressMode } from '@/lib/distressScope';
 
 export function DistressDetailsDialog({
     visible,
     onClose,
-    scope,
+    mode,
     busy,
-    onToggle,
-    onReset,
+    onSelect,
 }: {
     visible: boolean;
     onClose: () => void;
-    scope: DistressScope;
+    mode: DistressMode;
     busy: boolean;
-    onToggle: (category: DistressCategory, value: boolean) => void;
-    onReset: () => void;
+    onSelect: (mode: DistressMode) => void;
 }) {
     const colors = useThemeColors();
     const insets = useSafeAreaInsets();
@@ -66,12 +51,10 @@ export function DistressDetailsDialog({
         scrollContent: { gap: 10, paddingBottom: 4 },
         sectionLabel: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: 6 },
         body: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
-        scopeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-        scopeText: { flex: 1 },
-        scopeLabel: { color: colors.text, fontSize: 14, lineHeight: 18 },
-        scopeDetail: { color: colors.textSecondary, fontSize: 12, lineHeight: 16 },
-        kept: { color: colors.textSecondary, fontSize: 12, lineHeight: 16 },
-        resetText: { color: colors.accent, fontSize: 14, fontWeight: '500' },
+        option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+        optionText: { flex: 1 },
+        optionLabel: { color: colors.text, fontSize: 15, lineHeight: 20 },
+        optionDetail: { color: colors.textSecondary, fontSize: 13, lineHeight: 18 },
     }), [colors]);
 
     return (
@@ -104,43 +87,41 @@ export function DistressDetailsDialog({
                     {/* The content takes the touch, so a drag that starts on text
                         reaches the list instead of the overlay's card Pressable
                         (a real finger could not scroll this dialog; same cause and
-                        fix as the calendar day card, #43). The switches inside
+                        fix as the calendar day card, #43). The options inside
                         still take their own taps (the deepest responder wins). */}
                     <View style={styles.scrollContent} onStartShouldSetResponder={() => true} testID="distress-details-body">
-                        <Text style={styles.sectionLabel}>How it works</Text>
                         {DISTRESS_TECH_DETAILS.map(line => (
-                            <Text key={line} style={styles.body}>{'• '}{line}</Text>
+                            <Text key={line} style={styles.body}>{line}</Text>
                         ))}
 
-                        <Text style={styles.sectionLabel}>Why the default keeps your journal</Text>
-                        <Text style={styles.body} testID="distress-why-default">{APP_LOCK_COPY.distressWhyDefault}</Text>
-
-                        <Text style={styles.sectionLabel}>Advanced: what gets erased</Text>
-                        <View testID="distress-scope" style={{ gap: 10 }}>
-                            {DISTRESS_CATEGORIES.map(category => (
-                                <View key={category} style={styles.scopeRow}>
-                                    <View style={styles.scopeText}>
-                                        <Text style={styles.scopeLabel}>{DISTRESS_CATEGORY_COPY[category].label}</Text>
-                                        <Text style={styles.scopeDetail}>{DISTRESS_CATEGORY_COPY[category].detail}</Text>
-                                    </View>
-                                    <Switch
-                                        testID={`distress-scope-${category}`}
-                                        accessibilityLabel={`Erase ${DISTRESS_CATEGORY_COPY[category].label}`}
-                                        value={scope[category]}
-                                        disabled={busy}
-                                        onValueChange={v => onToggle(category, v)}
-                                        trackColor={{ false: '#767577', true: '#ff4444' }}
-                                        thumbColor="#f4f3f4"
-                                    />
-                                </View>
-                            ))}
+                        <Text style={styles.sectionLabel}>The distress PIN erases</Text>
+                        <View testID="distress-scope" accessibilityRole="radiogroup">
+                            {DISTRESS_MODES.map(option => {
+                                const selected = option === mode;
+                                return (
+                                    <Pressable
+                                        key={option}
+                                        testID={`distress-mode-${option}`}
+                                        style={styles.option}
+                                        onPress={() => onSelect(option)}
+                                        disabled={busy || selected}
+                                        accessibilityRole="radio"
+                                        accessibilityState={{ selected }}
+                                        accessibilityLabel={DISTRESS_MODE_COPY[option].label}
+                                    >
+                                        <Ionicons
+                                            name={selected ? 'radio-button-on' : 'radio-button-off'}
+                                            color={selected ? colors.accent : colors.textSecondary}
+                                            size={20}
+                                        />
+                                        <View style={styles.optionText}>
+                                            <Text style={styles.optionLabel}>{DISTRESS_MODE_COPY[option].label}</Text>
+                                            <Text style={styles.optionDetail}>{DISTRESS_MODE_COPY[option].detail}</Text>
+                                        </View>
+                                    </Pressable>
+                                );
+                            })}
                         </View>
-                        <Text style={styles.kept} testID="distress-kept">{keptSummary(scope)}</Text>
-                        {!isDefaultScope(scope) ? (
-                            <Pressable testID="distress-scope-reset" onPress={onReset} accessibilityRole="button">
-                                <Text style={styles.resetText}>Reset to the recommended default</Text>
-                            </Pressable>
-                        ) : null}
                     </View>
                 </ScrollView>
             </View>

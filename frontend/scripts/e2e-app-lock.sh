@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# e2e-app-lock.sh: device verification of the PIN app lock + distress PIN, run
+# e2e-app-lock.sh: device verification of the app lock (phone unlock via an
+# emulated fingerprint, and SoulSync's PIN) + the distress PIN, run
 # INSIDE reactivecircus/android-emulator-runner (e2e.yml, dispatch input
 # `applock`). adb drives the emulator: taps on SoulSync's own number pad, a
 # uiautomator dump reads the screen, and the database is pulled (adb root) and
 # read with python's sqlite3 to prove what the distress PIN kept and destroyed.
 #
-# PINs: app 2468, distress 9999.
+# PINs: app 2468, distress 9999, the emulator's own screen lock 4826.
 # NEVER run on the laptop: it drives whatever adb device is attached.
 #
 # Usage: frontend/scripts/e2e-app-lock.sh <qa-apk>
@@ -16,6 +17,8 @@ OUT="${E2E_OUT:-e2e-out}"
 BOOT_TRIES="${BOOT_TRIES:-150}"
 PKG=com.raeduslabs.soulsyncapp
 APP_PIN=2468
+# The emulator's own screen lock (Phone unlock needs one). Not SoulSync's PIN.
+DEVICE_PIN=4826
 DISTRESS_PIN=9999
 mkdir -p "$OUT/screens" "$OUT/ui" "$OUT/db"
 FAIL_TITLE="App lock e2e"
@@ -107,6 +110,7 @@ node_attr() { # node_attr <id> <attr>
   dump
   grep -oE "<node [^>]*resource-id=\"$1\"[^>]*>" <<<"$UI" | head -1 | grep -oE "$2=\"[^\"]*\"" | cut -d'"' -f2
 }
+finger() { adb -e emu finger touch "$1" >/dev/null 2>&1; sleep 0.4; adb -e emu finger remove "$1" >/dev/null 2>&1 || true; }
 launch() { adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1; }
 home() { adb shell input keyevent KEYCODE_HOME; sleep 2; }
 # Type a PIN on SoulSync's own pad: one dump for the key positions, then taps.
@@ -235,6 +239,31 @@ clear_system_dialogs setup
 adb install -r -t -g "$APK" >"$OUT/install.txt" 2>&1 || { cat "$OUT/install.txt"; fail "adb install failed"; }
 log "installed"
 
+# ── 1. phone screen lock + an enrolled fingerprint (for "Phone unlock") ─────
+adb shell locksettings set-pin "$DEVICE_PIN" >/dev/null 2>&1 || log "warn: set-pin failed"
+adb shell am start -a android.settings.FINGERPRINT_ENROLL >/dev/null 2>&1 \
+  || adb shell am start -a android.settings.BIOMETRIC_ENROLL >/dev/null 2>&1
+sleep 3
+enrolled=0
+for (( i = 0; i < 60; i++ )); do
+  dump
+  if grep -qiE 'text="(Fingerprint added|All set!?)"' <<<"$UI"; then
+    tap_text 'Done|DONE' || true
+    enrolled=1; break
+  elif grep -qiE 'password_entry|pin_entry|Confirm your PIN|Re-enter your PIN|Enter your (device )?PIN' <<<"$UI" \
+       && ! grep -qiE 'Touch the sensor|Lift, then touch' <<<"$UI"; then
+    adb shell input text "$DEVICE_PIN"; adb shell input keyevent 66; sleep 2
+  elif c="$(center_of 'text="(MORE|More|I AGREE|I agree|AGREE|Agree|NEXT|Next|START|Start|Continue|CONTINUE|Got it|OK)"')"; then
+    # shellcheck disable=SC2086
+    adb shell input tap $c; sleep 1.5
+  else
+    finger 1; sleep 1
+  fi
+done
+check "fingerprint enrolled on emulator" "$enrolled"
+(( enrolled )) || { shot enroll-fail; echo "$UI" >"$OUT/ui/enroll-fail.xml"; }
+home
+
 # ── 2. seed a journal, then add private things the seed has none of ─────────
 adb shell am start -a android.intent.action.VIEW -d "myapp://qa/seed?scenario=week" "$PKG" >/dev/null 2>&1
 wait_for 'QA seed: ok week' 40; seeded=$?
@@ -277,20 +306,34 @@ shot default-open
 
 # ── 4. turn the lock on: choose a PIN, twice ─────────────────────────────────
 tap_id tab-settings; sleep 2
-scroll_to_id app-lock-switch; check "Settings shows App lock switch" "$(( $? == 0 ))"
-[[ "$(node_attr app-lock-switch checked)" == "false" ]]; check "App lock switch default off" "$(( $? == 0 ))"
+scroll_to_id app-lock-method-pin; check "Settings shows the App lock choice" "$(( $? == 0 ))"
+[[ "$(node_attr app-lock-method-off selected)" == "true" ]]; check "App lock Off by default" "$(( $? == 0 ))"
+has 'optional distress PIN'; check "the PIN option says it comes with an optional distress PIN" "$(( $? == 0 ))"
 has 'resource-id="distress-wipe-switch"'; check "distress option hidden while lock off" "$(( $? != 0 ))"
 shot settings-before
-tap_id app-lock-switch
-wait_for 'Choose an app PIN' 6; check "PIN setup opens" "$(( $? == 0 ))"
-has 'no way to reset a forgotten PIN'; check "PIN setup says a forgotten PIN cannot be reset" "$(( $? == 0 ))"
+# Phone unlock: needs the phone's own screen lock (set in §2); confirmed with
+# the system prompt (fingerprint on the emulator), and shows no distress PIN.
+tap_id app-lock-method-device; sleep 3
+finger 1; sleep 3
+[[ "$(node_attr app-lock-method-device selected)" == "true" ]]; check "Phone unlock on after the system prompt" "$(( $? == 0 ))"
+has 'resource-id="distress-wipe-switch"'; check "Phone unlock shows no distress option" "$(( $? != 0 ))"
+shot pr-phone-unlock
+home; launch; sleep 3
+has 'resource-id="app-lock-screen"'; check "Phone unlock: reopen shows the lock" "$(( $? == 0 ))"
+finger 1; sleep 3
+has 'resource-id="app-lock-screen"'; check "Phone unlock: the fingerprint opens it" "$(( $? != 0 ))"
+tap_id tab-settings; sleep 2
+scroll_to_id app-lock-method-pin
+tap_id app-lock-method-pin
+wait_for 'Choose a PIN' 6; check "PIN setup opens" "$(( $? == 0 ))"
+has "can.t be reset"; check "PIN setup says a forgotten PIN cannot be reset" "$(( $? == 0 ))"
 shot pr-pin-setup
 type_pin "$APP_PIN"; sleep 1
 wait_for 'Enter the PIN again' 4
 type_pin 1357; sleep 1
 has "don't match"; check "mismatched confirmation is refused" "$(( $? == 0 ))"
 type_pin "$APP_PIN"; sleep 1; type_pin "$APP_PIN"; sleep 2
-[[ "$(node_attr app-lock-switch checked)" == "true" ]]; check "App lock on after choosing a PIN" "$(( $? == 0 ))"
+[[ "$(node_attr app-lock-method-pin selected)" == "true" ]]; check "SoulSync PIN on after choosing a PIN" "$(( $? == 0 ))"
 window_secure; check "screenshots + app-switcher preview blocked while a PIN is set" "$(( $? == 0 ))"
 shot settings-lock-on
 
@@ -357,7 +400,7 @@ tap_id tab-settings; sleep 2
 scroll_to_id distress-wipe-switch; check "distress option shown once lock is on" "$(( $? == 0 ))"
 tap_id distress-wipe-switch
 wait_for 'Turn on the distress PIN' 8; check "distress confirmation shown" "$(( $? == 0 ))"
-has 'Make a backup first'; check "confirmation mentions backup" "$(( $? == 0 ))"
+has 'keep a backup somewhere other than this phone'; check "confirmation mentions backup" "$(( $? == 0 ))"
 has 'Technical details|options'; check "confirmation does not point at options" "$(( $? != 0 ))"
 shot pr-confirmation
 tap_text 'CHOOSE PIN|Choose PIN'
@@ -367,7 +410,7 @@ has 'must be different'; check "the app PIN is refused as distress PIN" "$(( $? 
 type_pin "$DISTRESS_PIN"; sleep 1; type_pin "$DISTRESS_PIN"; sleep 2
 [[ "$(node_attr distress-wipe-switch checked)" == "true" ]]; check "distress PIN set" "$(( $? == 0 ))"
 window_secure; check "flag: blocked with the distress PIN set" "$(( $? == 0 ))"
-has 'resource-id="distress-scope"'; check "no category switches on the card (advanced only)" "$(( $? != 0 ))"
+has 'resource-id="distress-scope"'; check "what it erases is not on the card (Technical details only)" "$(( $? != 0 ))"
 # Each PIN has its own change link; change the distress PIN and use the new one from here on.
 has 'resource-id="app-lock-change-pin"'; check "Change app PIN offered" "$(( $? == 0 ))"
 scroll_to_id distress-change-pin && tap_id distress-change-pin
@@ -380,22 +423,14 @@ has 'resource-id="pin-setup"'; check "distress PIN changed" "$(( $? != 0 ))"
 scroll_to_id distress-details-toggle && tap_id distress-details-toggle
 wait_for 'resource-id="distress-details"' 6; check "technical details dialog opens" "$(( $? == 0 ))"
 shot pr-technical-details
-scroll_to_text 'look suspicious'; check "dialog explains why the default keeps the journal" "$(( $? == 0 ))"
-shot pr-why-default
-scroll_to_id distress-scope-health
-[[ "$(node_attr distress-scope-health checked)" == "true" ]]; check "selection defaults to erase" "$(( $? == 0 ))"
-shot pr-advanced
-scroll_to_id distress-scope-entries
-[[ "$(node_attr distress-scope-entries checked)" == "false" ]]; check "erasing all entries is off by default" "$(( $? == 0 ))"
-[[ "$(node_attr distress-scope-defaultActivityLinks checked)" == "false" ]]; check "erasing default activities is off by default" "$(( $? == 0 ))"
-# A custom selection (leftover backup files kept; nothing else here checks them).
-# After the wipe it must be back to the default: a custom one would show the option was used.
-scroll_to_id distress-scope-leftoverFiles && tap_id distress-scope-leftoverFiles; sleep 1
-[[ "$(node_attr distress-scope-leftoverFiles checked)" == "false" ]]; check "a category can be switched off (custom selection)" "$(( $? == 0 ))"
-scroll_to_text 'fresh install'; shot pr-advanced-end
+[[ "$(node_attr distress-mode-private selected)" == "true" ]]; check "erases private details by default" "$(( $? == 0 ))"
+shot pr-erase-choice
+tap_id distress-mode-everything; sleep 1
+[[ "$(node_attr distress-mode-everything selected)" == "true" ]]; check "\"Everything\" can be chosen" "$(( $? == 0 ))"
+tap_id distress-mode-private; sleep 1
+[[ "$(node_attr distress-mode-private selected)" == "true" ]]; check "and back to private details" "$(( $? == 0 ))"
 tap_id distress-details-close; sleep 1
 has 'resource-id="distress-details"'; check "dialog closes" "$(( $? != 0 ))"
-scroll_to_id distress-wipe-hint; check "backup reminder shown" "$(( $? == 0 ))"
 shot pr-distress-on
 
 # ── 7. the lock screen gives nothing away; the app PIN still wipes nothing ──
@@ -446,11 +481,9 @@ has 'E2E SECRET NOTE'; check "secret note not on the Timeline" "$(( $? != 0 ))"
 tap_id tab-settings; sleep 2
 scroll_to_id distress-wipe-switch
 [[ "$(node_attr distress-wipe-switch checked)" == "false" ]]; check "distress option switched itself off" "$(( $? == 0 ))"
-has 'resource-id="distress-custom-scope"'; check "no custom-selection note after the wipe" "$(( $? != 0 ))"
 scroll_to_id distress-details-toggle && tap_id distress-details-toggle
 wait_for 'resource-id="distress-details"' 6
-scroll_to_id distress-scope-leftoverFiles
-[[ "$(node_attr distress-scope-leftoverFiles checked)" == "true" ]]; check "Technical details back to the default selection after the wipe" "$(( $? == 0 ))"
+[[ "$(node_attr distress-mode-private selected)" == "true" ]]; check "Technical details on the default choice after the wipe" "$(( $? == 0 ))"
 tap_id distress-details-close; sleep 1
 shot settings-after-wipe
 home; launch; sleep 2
@@ -481,7 +514,7 @@ check "the background cleanup finished" "$(( $? == 0 ))"
 [[ "$(sql 'SELECT COUNT(*) FROM entries WHERE starred_at IS NOT NULL')" == 0 ]]; check "stars removed" "$(( $? == 0 ))"
 [[ "$(sql 'SELECT COUNT(*) FROM health_metrics')" == 0 ]]; check "health data removed" "$(( $? == 0 ))"
 [[ "$(sql "SELECT value FROM user_settings WHERE key='health_connect_opt_in'")" == false ]]; check "health sync off" "$(( $? == 0 ))"
-[[ "$(sql "SELECT value FROM user_settings WHERE key='app_lock_enabled'")" == true ]]; check "app lock still on" "$(( $? == 0 ))"
+[[ "$(sql "SELECT value FROM user_settings WHERE key='app_lock'")" == pin ]]; check "app lock still on" "$(( $? == 0 ))"
 adb shell cat "$DBDIR/moodTracker.db" "$DBDIR/moodTracker.db-wal" 2>/dev/null | grep -c 'E2E SECRET NOTE' >"$OUT/db/raw-grep.txt"
 check "secret note not recoverable from the raw DB file" "$(( $(cat "$OUT/db/raw-grep.txt") == 0 ))"
 
@@ -491,9 +524,9 @@ wait_for 'resource-id="app-lock-screen"' 8
 has 'forgot'; check "lock screen offers no forgot-PIN bypass" "$(( $? != 0 ))"
 type_pin "$APP_PIN"; sleep 3
 tap_id tab-settings; sleep 2
-scroll_to_id app-lock-switch
-tap_id app-lock-switch; sleep 2
-[[ "$(node_attr app-lock-switch checked)" == "false" ]]; check "app lock turned off in Settings" "$(( $? == 0 ))"
+scroll_to_id app-lock-method-off
+tap_id app-lock-method-off; sleep 2
+[[ "$(node_attr app-lock-method-off selected)" == "true" ]]; check "app lock turned off in Settings" "$(( $? == 0 ))"
 home; launch; sleep 3
 has 'resource-id="app-lock-screen"'; check "lock off: reopen goes straight in" "$(( $? != 0 ))"
 window_secure; check "screenshots allowed again with the lock off" "$(( $? == 1 ))"

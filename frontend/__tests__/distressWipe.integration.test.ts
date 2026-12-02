@@ -110,7 +110,7 @@ describeSqlite('distress wipe: real SQLite', () => {
         db.raw.exec(`INSERT INTO entry_media (entry_id, file_path) VALUES (1, 'file:///docs/entry_media/a.jpg')`);
         db.raw.exec(`INSERT INTO entry_media (entry_id, file_path) VALUES (3, 'file:///docs/entry_media/b.jpg')`);
         db.raw.exec(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ('distress_wipe_enabled', 'true')`);
-        db.raw.exec(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ('app_lock_enabled', 'true')`);
+        db.raw.exec(`INSERT OR REPLACE INTO user_settings (key, value) VALUES ('app_lock', 'pin')`);
     });
 
     afterEach(() => {
@@ -168,7 +168,7 @@ describeSqlite('distress wipe: real SQLite', () => {
         const get = (k: string) =>
             (db.raw.prepare('SELECT value FROM user_settings WHERE key = ?').get(k) as { value: string }).value;
         expect(get('distress_wipe_enabled')).toBe('false');
-        expect(get('app_lock_enabled')).toBe('true');
+        expect(get('app_lock')).toBe('pin');
     });
 
     it('switches secure_delete on for the write connection before deleting', async () => {

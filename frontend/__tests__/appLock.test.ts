@@ -1,84 +1,66 @@
 /**
- * App lock + distress PIN copy (lib/appLock.ts): the promises the Settings
- * texts and the confirmation make.
+ * App lock copy (lib/appLock.ts): the promises the Settings texts and the
+ * confirmation make, and the stored method.
  */
 import {
     APP_LOCK_COPY,
+    APP_LOCK_METHODS,
+    DISTRESS_MODE_COPY,
     DISTRESS_TECH_DETAILS,
     PIN_SETUP_COPY,
-    distressWarningFor,
+    parseAppLockMethod,
 } from '@/lib/appLock';
-import {
-    DEFAULT_DISTRESS_SCOPE,
-    DISTRESS_CATEGORIES,
-    DISTRESS_CATEGORY_COPY,
-    keptSummary,
-} from '@/lib/distressScope';
+import { DISTRESS_MODES } from '@/lib/distressScope';
+
+describe('app lock method', () => {
+    it('off, the phone unlock or the SoulSync PIN; anything unknown reads as off', () => {
+        expect(APP_LOCK_METHODS).toEqual(['off', 'device', 'pin']);
+        for (const m of APP_LOCK_METHODS) expect(parseAppLockMethod(m)).toBe(m);
+        for (const raw of [undefined, null, '', 'true', 'false', 'biometric', 42]) {
+            expect(parseAppLockMethod(raw)).toBe('off');
+        }
+    });
+});
 
 describe('Settings copy', () => {
-    const w = distressWarningFor(DEFAULT_DISTRESS_SCOPE);
-
-    it('the app lock is a PIN, no biometrics anywhere', () => {
-        expect(APP_LOCK_COPY.lockDescription).toMatch(/PIN/);
+    it('the choice says which method comes with the distress PIN', () => {
+        expect(APP_LOCK_COPY.methods.pin.detail).toMatch(/optional distress PIN/);
+        expect(APP_LOCK_COPY.methods.device.detail).toMatch(/Fingerprint, face or your phone's screen lock/);
+        expect(APP_LOCK_COPY.methods.device.detail).not.toMatch(/distress/i);
         // the screenshot block is announced where the lock is turned on
-        expect(APP_LOCK_COPY.lockDescription).toMatch(/screenshots of SoulSync are blocked/);
-        const all = JSON.stringify(APP_LOCK_COPY) + DISTRESS_TECH_DETAILS.join(' ') + w;
-        expect(all).not.toMatch(/fingerprint|biometric|face/i);
+        expect(APP_LOCK_COPY.description).toMatch(/Screenshots are blocked/);
     });
 
-    it('the default confirmation is short, says it cannot be undone, and asks for a backup', () => {
+    it('the distress confirmation says it cannot be undone and asks for a backup outside the phone', () => {
+        const w = APP_LOCK_COPY.distressWarning;
         expect(w).toMatch(/notes, photos and other private details/);
-        expect(w).toMatch(/opens normally/);
-        expect(w).toMatch(/mood scores stay/);
-        expect(w).not.toContain(DISTRESS_CATEGORY_COPY.reminderNames.label);
         expect(w).toMatch(/cannot be undone/);
-        expect(w).toMatch(/backup/i);
-        // The confirmation stays about what happens; options are explored later.
-        expect(w).not.toMatch(/Technical details|options/i);
+        expect(w).toMatch(/backup somewhere other than this phone/);
     });
 
-    it('a custom selection is listed in full, with what is kept', () => {
-        const custom = { ...DEFAULT_DISTRESS_SCOPE, health: false };
-        const text = distressWarningFor(custom);
-        for (const c of DISTRESS_CATEGORIES) {
-            if (custom[c]) expect(text).toContain(DISTRESS_CATEGORY_COPY[c].label);
-        }
-        expect(text).not.toContain(DISTRESS_CATEGORY_COPY.health.label);
-        expect(text).toContain(keptSummary(custom));
-    });
-
-    it('with every entry selected, the warning says the journal is emptied', () => {
-        const all = { ...DEFAULT_DISTRESS_SCOPE, defaultActivityLinks: true, entries: true };
-        expect(distressWarningFor(all)).toMatch(/fresh install/);
-    });
-
-    it('the default is explained: an empty mood tracker can look suspicious', () => {
-        expect(APP_LOCK_COPY.distressWhyDefault).toMatch(/empty .*suspicious/);
-        expect(APP_LOCK_COPY.eraseEntriesWarning).toMatch(/suspicious/);
-    });
-
-    it('technical details promise what the code does', () => {
+    it('technical details: what it does, what is out of reach, no forgot-PIN', () => {
+        expect(DISTRESS_TECH_DETAILS).toHaveLength(3);
         const d = DISTRESS_TECH_DETAILS.join(' ');
-        expect(d).toMatch(/exactly like your app PIN/);
-        expect(d).toMatch(/checked against both PINs, so it takes the same time/);
-        expect(d).toMatch(/deleted, this option turns itself off and the selection below goes back to the default/);
-        expect(d).toMatch(/Wrong PINs never erase anything/);
-        expect(d).toMatch(/no "forgot PIN"/);
-        // what the app cannot reach is said plainly
+        expect(d).toMatch(/nothing on the lock screen to tell them apart/);
+        expect(d).toMatch(/switches itself off/);
         expect(d).toMatch(/notification history/);
-        expect(d).toMatch(/keyboard may have learned/);
-        expect(d).toMatch(/record of SoulSync's past reads/);
-        // the background half (runDistressCleanup) is disclosed, with its resume
-        expect(d).toMatch(/finish in the background right after the app opens \(on the next start/);
-        expect(APP_LOCK_COPY.distressActiveHint).toMatch(/backup/i);
+        expect(d).toMatch(/keyboard/);
+        expect(d).toMatch(/no "forgot PIN"/);
     });
 
-    it('every PIN setup step has a title, and the app PIN warns there is no reset', () => {
+    it('both erase modes have copy; only "everything" empties the journal', () => {
+        for (const m of DISTRESS_MODES) expect(DISTRESS_MODE_COPY[m].label.length).toBeGreaterThan(0);
+        expect(DISTRESS_MODE_COPY.private.label).toMatch(/recommended/);
+        expect(DISTRESS_MODE_COPY.private.detail).toMatch(/mood scores stay/);
+        expect(DISTRESS_MODE_COPY.everything.detail).toMatch(/fresh install/);
+    });
+
+    it('every PIN setup step has a title, and the PIN warns there is no reset', () => {
         for (const step of Object.values(PIN_SETUP_COPY)) {
             expect(step.title.length).toBeGreaterThan(0);
             expect(step.confirm.length).toBeGreaterThan(0);
         }
-        expect(PIN_SETUP_COPY.app.note).toMatch(/no way to reset a forgotten PIN/);
-        expect(PIN_SETUP_COPY.change.note).toMatch(/no way to reset a forgotten PIN/);
+        expect(PIN_SETUP_COPY.app.note).toMatch(/can't be reset/);
+        expect(PIN_SETUP_COPY.change.note).toMatch(/can't be reset/);
     });
 });

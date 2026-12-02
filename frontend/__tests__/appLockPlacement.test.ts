@@ -27,7 +27,7 @@ describe('app lock placement', () => {
         expect(at('</AppLockProvider>')).toBeLessThan(at('</SettingsProvider>'));
     });
 
-    it('the Settings screen renders the Privacy & security card', () => {
+    it('the Settings screen renders the App lock card', () => {
         expect(code('app/(tabs)/settings.tsx')).toMatch(/<AppLockSection \/>/);
     });
 });

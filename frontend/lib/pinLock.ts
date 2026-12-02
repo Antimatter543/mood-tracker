@@ -68,10 +68,15 @@ export function waitMessage(ms: number): string {
 /**
  * Whether an AppState change should (re)lock the app: on the move to the
  * BACKGROUND only ('inactive' is iOS's app-switcher peek and the moment a
- * system sheet opens over us; Android goes straight to 'background').
+ * system sheet opens over us; Android goes straight to 'background'), and not
+ * while our own system unlock prompt is open (its PIN screen is a separate
+ * activity, so the app goes to the background for it).
  */
-export function shouldLockOnAppStateChange(next: string, opts: { lockEnabled: boolean }): boolean {
-    return opts.lockEnabled && next === 'background';
+export function shouldLockOnAppStateChange(
+    next: string,
+    opts: { lockEnabled: boolean; authInFlight?: boolean }
+): boolean {
+    return opts.lockEnabled && !opts.authInFlight && next === 'background';
 }
 
 /** Shortest time the "Unlocking…" state shows, so a distress unlock (which wipes first) looks the same. */

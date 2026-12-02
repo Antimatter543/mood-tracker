@@ -73,7 +73,13 @@
       "react-native-health-connect",
       "./plugins/withHealthConnect.js",
       "expo-image",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "SoulSync uses Face ID to unlock the app lock."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

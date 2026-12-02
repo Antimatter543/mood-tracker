@@ -47,7 +47,7 @@ beforeEach(async () => {
     await setAppPin('2468');
     await setDistressPin('9999');
     mockSettingsState = {
-        app_lock_enabled: true, distress_wipe_enabled: true, distress_wipe_scope: '{}', theme: 'dark', theme_mode: 'dark',
+        app_lock: 'pin', distress_wipe_enabled: true, distress_wipe_scope: 'private', theme: 'dark', theme_mode: 'dark',
     };
 });
 

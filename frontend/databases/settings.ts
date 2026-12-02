@@ -4,6 +4,8 @@ import {
     DATE_FORMAT_PREFS,
     type DateFormatPref,
 } from '@/lib/dateFormat';
+import type { AppLockMethod } from '@/lib/appLock';
+import type { DistressMode } from '@/lib/distressScope';
 
 export const SETTINGS_REGISTRY = {
     fab_position: {
@@ -96,27 +98,27 @@ export const SETTINGS_REGISTRY = {
         label: 'Reminders',
         description: 'Times you want to be nudged to log your mood',
     },
-    app_lock_enabled: {
-        key: 'app_lock_enabled',
-        // Opt-in (default OFF): ask for the app PIN (lib/pinStore.ts) on every
-        // cold start AND every return from the background. type:'text' so the
-        // generic SettingRow renderer skips it: turning it on needs a PIN to be
-        // chosen first, which only the bespoke card
-        // (components/AppLockSection.tsx) does. Gate: context/AppLock.tsx.
-        // Seeded by migration 16.
-        default: false,
+    app_lock: {
+        key: 'app_lock',
+        // Opt-in (default 'off'): 'device' = the phone's own unlock (fingerprint,
+        // face or screen lock), 'pin' = SoulSync's own PIN (lib/pinStore.ts),
+        // asked on every cold start AND every return from the background.
+        // type:'text' so the generic SettingRow renderer skips it: only the
+        // bespoke card (components/AppLockSection.tsx) can turn it on, after a
+        // PIN was chosen or the phone's unlock succeeded. Methods + copy:
+        // lib/appLock.ts. Gate: context/AppLock.tsx. Seeded by migration 16.
+        default: 'off' as AppLockMethod,
         type: 'text',
         label: 'App lock',
-        description: 'Require a PIN to open SoulSync',
+        description: 'How SoulSync is unlocked',
     },
     distress_wipe_enabled: {
         key: 'distress_wipe_enabled',
-        // Opt-in (default OFF), only meaningful while app_lock_enabled is on.
-        // On while a DISTRESS PIN is set (lib/pinStore.ts): a second PIN that
-        // unlocks like the app PIN and silently runs the distress wipe first
+        // Opt-in (default OFF), only while app_lock is 'pin'. On while a
+        // DISTRESS PIN is set (lib/pinStore.ts): a second PIN that unlocks like
+        // the app PIN and silently runs the distress wipe first
         // (databases/distressWipe.ts). Switches itself off once used.
-        // Bespoke card only (type:'text').
-        // Seeded by migration 16.
+        // Bespoke card only (type:'text'). Seeded by migration 16.
         default: false,
         type: 'text',
         label: 'Distress PIN',
@@ -124,10 +126,9 @@ export const SETTINGS_REGISTRY = {
     },
     distress_wipe_scope: {
         key: 'distress_wipe_scope',
-        // What the distress wipe erases: a JSON {category: bool}, model + copy in
-        // lib/distressScope.ts. Default: every category on. Bespoke card only.
-        // Seeded by migration 17.
-        default: '{}',
+        // What the distress wipe erases: 'private' (default) or 'everything',
+        // model in lib/distressScope.ts. Bespoke card only. Seeded by migration 16.
+        default: 'private' as DistressMode,
         type: 'text',
         label: 'Distress wipe scope',
         description: 'What the distress wipe erases',
@@ -142,7 +143,7 @@ export const SETTINGS_REGISTRY = {
  * written into backups either: a backup file shows nothing about the lock.
  */
 export const DEVICE_ONLY_SETTING_KEYS: readonly string[] = [
-    'app_lock_enabled',
+    'app_lock',
     'distress_wipe_enabled',
     'distress_wipe_scope',
     // databases/distressWipe.ts DISTRESS_CLEANUP_KEY: a wipe's unfinished file cleanup.
@@ -159,9 +160,9 @@ export type SettingValues = {
     activity_carryover: boolean;
     date_format: DateFormatPref;  // 'system' | 'mdy' | 'dmy' | 'ymd', see lib/dateFormat.ts
     reminders: string;  // JSON-encoded Reminder[] — parse with lib/reminders.parseReminders
-    app_lock_enabled: boolean;
+    app_lock: AppLockMethod;  // 'off' | 'device' | 'pin', see lib/appLock.ts
     distress_wipe_enabled: boolean;
-    distress_wipe_scope: string;  // JSON {category: bool}, parse with lib/distressScope.parseDistressScope
+    distress_wipe_scope: DistressMode;  // 'private' | 'everything', see lib/distressScope.ts
 };
 
 export type SettingKey = keyof typeof SETTINGS_REGISTRY;

@@ -36,23 +36,34 @@ export function samePin(a: string, b: string): boolean {
     return diff === 0;
 }
 
+/**
+ * null = no PIN stored. THROWS when the PINs exist but cannot be read (a
+ * Keystore error, a broken value): that must keep the app locked, never read
+ * as "no PIN", which would switch the lock off (context/AppLock.tsx).
+ */
 async function readStored(): Promise<Stored | null> {
-    try {
-        const raw = await SecureStore.getItemAsync(PINS_KEY, OPTIONS);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw) as Stored;
-        return parsed && parsed.v === 2 && typeof parsed.app === 'string' && parsed.app ? parsed : null;
-    } catch {
-        return null;
-    }
+    const raw = await SecureStore.getItemAsync(PINS_KEY, OPTIONS);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Stored;
+    if (parsed && parsed.v === 2 && typeof parsed.app === 'string' && parsed.app) return parsed;
+    throw new Error('Unreadable app lock PIN.');
 }
 
 async function writeStored(stored: Stored): Promise<void> {
     await SecureStore.setItemAsync(PINS_KEY, JSON.stringify(stored), OPTIONS);
 }
 
+/** Whether an app PIN is stored; 'unreadable' when that cannot be told. */
+export async function appPinState(): Promise<'set' | 'missing' | 'unreadable'> {
+    try {
+        return (await readStored()) ? 'set' : 'missing';
+    } catch {
+        return 'unreadable';
+    }
+}
+
 export async function hasAppPin(): Promise<boolean> {
-    return (await readStored()) !== null;
+    return (await appPinState()) === 'set';
 }
 
 /** Set (or replace) the app PIN. Keeps an existing distress PIN, which it must not equal. */
@@ -72,7 +83,7 @@ export async function setDistressPin(pin: string): Promise<void> {
 
 /** Forget the distress PIN, leaving no trace that there was one. */
 export async function clearDistressPin(): Promise<void> {
-    const stored = await readStored();
+    const stored = await readStored().catch(() => null);
     if (stored) await writeStored({ ...stored, distress: null });
 }
 
@@ -84,7 +95,7 @@ export async function clearAllPins(): Promise<void> {
 
 /** Which slot `pin` opens. Both slots are always compared. */
 export async function checkPin(pin: string): Promise<PinCheck> {
-    const stored = await readStored();
+    const stored = await readStored().catch(() => null);
     const isApp = samePin(pin, stored?.app ?? '');
     const isDistress = samePin(pin, stored?.distress ?? '');
     if (stored && isApp) return 'app';
@@ -97,7 +108,7 @@ export async function checkPin(pin: string): Promise<PinCheck> {
  * must always differ, whichever one is being chosen or changed).
  */
 export async function isOtherPin(pin: string, slot: 'app' | 'distress'): Promise<boolean> {
-    const stored = await readStored();
+    const stored = await readStored().catch(() => null);
     if (!stored) return false;
     const other = slot === 'app' ? stored.distress : stored.app;
     return !!other && samePin(pin, other);

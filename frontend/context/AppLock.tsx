@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, AppStateStatus, BackHandler, StyleSheet, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { setSecureWindow } from '@/modules/secure-window';
@@ -11,17 +11,20 @@ import { MIN_UNLOCK_MS, remainingWaitMs, shouldLockOnAppStateChange, waitMessage
 import {
     checkPin,
     clearDistressPin,
-    hasAppPin,
+    appPinState,
     readFailures,
     writeFailures,
 } from '@/lib/pinStore';
 import { runDistressCleanup, runDistressWipe } from '@/databases/distressWipe';
-import { parseDistressScope } from '@/lib/distressScope';
+import { parseDistressMode, scopeFor } from '@/lib/distressScope';
+import { parseAppLockMethod, APP_LOCK_COPY } from '@/lib/appLock';
+import { hasDeviceLock, promptDeviceAuth } from '@/lib/deviceAuth';
 import { now } from '@/lib/clock';
 
 /**
- * The app lock gate: PIN on every cold start and every return from the
- * background (opt-in, Settings > Privacy & security).
+ * The app lock gate: on every cold start and every return from the background
+ * (opt-in, Settings > App lock), either the phone's own unlock ('device') or
+ * SoulSync's PIN ('pin', lib/appLock.ts).
  *
  * Placement: app/(tabs)/_layout.tsx, INSIDE SQLite/Settings (it reads both) and
  * AROUND the OverlayProvider, so the lock screen paints above every overlay
@@ -29,7 +32,13 @@ import { now } from '@/lib/clock';
  * The app content stays MOUNTED under the lock screen, hidden from touch and
  * from accessibility services while locked.
  *
- * The distress PIN (the whole design rule): it must be impossible to tell from
+ * 'device': the system prompt opens by itself when the lock screen appears,
+ * and again from its Unlock button. While a prompt is open (the phone's PIN
+ * screen is a separate activity, so SoulSync briefly goes to the background)
+ * the app does not lock itself again. A phone without any screen lock cannot
+ * prompt: then the lock opens rather than lock the user out for good.
+ *
+ * 'pin' and the distress PIN (the whole design rule): it must be impossible to tell from
  * the lock screen whether one is set or was just used. So both PINs go through
  * ONE path: the same "Unlocking…" for at least MIN_UNLOCK_MS, the same opening
  * on the same screen. Inside that window the distress PIN runs only the FAST
@@ -47,10 +56,28 @@ import { now } from '@/lib/clock';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+type AppLockContextValue = {
+    /**
+     * One system prompt outside the lock screen (Settings: confirm the phone's
+     * unlock works before switching to it). The app does not lock itself while
+     * it is open. Resolves 'no_lock' when the phone has no screen lock.
+     */
+    confirmDeviceAuth: () => Promise<'ok' | 'failed' | 'no_lock'>;
+};
+
+const AppLockContext = createContext<AppLockContextValue>({
+    confirmDeviceAuth: async () => 'failed',
+});
+
+export function useAppLock(): AppLockContextValue {
+    return useContext(AppLockContext);
+}
+
 export function AppLockProvider({ children }: { children: React.ReactNode }) {
     const db = useSQLiteContext();
     const { settings, updateSetting } = useSettings();
-    const lockEnabled = settings.app_lock_enabled;
+    const method = parseAppLockMethod(settings.app_lock);
+    const lockEnabled = method !== 'off';
 
     const [locked, setLocked] = useState<boolean>(lockEnabled);
     const [pin, setPin] = useState('');
@@ -71,9 +98,19 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     }, [locked, pathname]);
 
     const lockEnabledRef = useRef(lockEnabled);
+    const methodRef = useRef(method);
     const settingsRef = useRef(settings);
     lockEnabledRef.current = lockEnabled;
+    methodRef.current = method;
     settingsRef.current = settings;
+    // A system prompt is open: its PIN screen sends the app to the background,
+    // which must not lock it again.
+    const authInFlight = useRef(false);
+    // The app went to the background while a prompt was open.
+    const backgroundedDuringAuth = useRef(false);
+    // Prompt by itself on the next 'active' (cold start, return from background).
+    const autoPromptPending = useRef(lockEnabled);
+    const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
     // Turning the lock OFF releases it at once. Turning it ON does not lock the
     // current session (the user is setting it up right now).
@@ -85,20 +122,22 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
         }
     }, [lockEnabled]);
 
-    // A lock without a stored PIN (should not happen: a restore never brings
-    // the setting along) would be unpassable: fail open and turn it off.
+    // A PIN lock without a stored PIN (Android's device backup can bring the
+    // database to a new phone, the Keystore never travels) would be
+    // unpassable: open and turn it off. Only when the PIN is really MISSING:
+    // a PIN that cannot be read right now keeps the app locked.
     useEffect(() => {
-        if (!lockEnabled) return;
-        hasAppPin().then(has => {
-            if (!has) {
+        if (method !== 'pin') return;
+        appPinState().then(state => {
+            if (state === 'missing') {
                 setLocked(false);
-                updateSetting('app_lock_enabled', false).catch(() => {});
+                updateSetting('app_lock', 'off').catch(() => {});
                 updateSetting('distress_wipe_enabled', false).catch(() => {});
             }
         });
-    }, [lockEnabled, updateSetting]);
+    }, [method, updateSetting]);
 
-    // While a PIN is set, no screenshots and no app-switcher preview (Android
+    // While the lock is on, no screenshots and no app-switcher preview (Android
     // FLAG_SECURE). The preview is taken as the app goes to the background,
     // BEFORE the lock screen can render, so without this the last screen (a
     // note, say) stayed visible in the app switcher to whoever holds the phone,
@@ -155,7 +194,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
         try {
             const summary = await runDistressWipe(
                 db,
-                parseDistressScope(settingsRef.current.distress_wipe_scope),
+                scopeFor(parseDistressMode(settingsRef.current.distress_wipe_scope)),
                 { background: true }
             );
             if (typeof summary.reminders === 'string') {
@@ -167,7 +206,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
         await clearDistressPin().catch(() => {});
         await updateSetting('distress_wipe_enabled', false).catch(() => {});
         // The selection is reset in the wipe transaction; keep the in-memory settings in step.
-        await updateSetting('distress_wipe_scope', '{}').catch(() => {});
+        await updateSetting('distress_wipe_scope', 'private').catch(() => {});
         returnTo.current = pathnameRef.current;
         setGeneration(g => g + 1);
         bumpDataVersion();
@@ -214,17 +253,72 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
         }
     }, [busy, pin, waitUntil, wipe]);
 
-    // AppState: lock on background.
-    useEffect(() => {
-        const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
-            if (
-                shouldLockOnAppStateChange(next, { lockEnabled: lockEnabledRef.current })
-            ) {
+    /** 'device': one system prompt from the lock screen. */
+    const deviceUnlock = useCallback(async () => {
+        if (authInFlight.current) return;
+        authInFlight.current = true;
+        setBusy(true);
+        try {
+            // No screen lock left on the phone: nothing could ever unlock it.
+            if (!(await hasDeviceLock()) || (await promptDeviceAuth(APP_LOCK_COPY.confirmDevicePrompt))) {
+                setLocked(false);
+            }
+        } finally {
+            authInFlight.current = false;
+            setBusy(false);
+        }
+    }, []);
+
+    const confirmDeviceAuth = useCallback(async (): Promise<'ok' | 'failed' | 'no_lock'> => {
+        if (authInFlight.current) return 'failed';
+        if (!(await hasDeviceLock())) return 'no_lock';
+        authInFlight.current = true;
+        backgroundedDuringAuth.current = false;
+        let ok = false;
+        try {
+            ok = await promptDeviceAuth(APP_LOCK_COPY.confirmDevicePrompt);
+            return ok ? 'ok' : 'failed';
+        } finally {
+            authInFlight.current = false;
+            // Left the app with the prompt open (Home instead of a finger): the
+            // background did not lock it then, so lock now, like any return.
+            if (!ok && backgroundedDuringAuth.current && lockEnabledRef.current) {
                 setLocked(true);
                 setPin('');
             }
+        }
+    }, []);
+
+    // AppState: lock on background; 'device' prompts by itself on return.
+    useEffect(() => {
+        const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
+            appStateRef.current = next;
+            if (next === 'background' && authInFlight.current) backgroundedDuringAuth.current = true;
+            if (
+                shouldLockOnAppStateChange(next, {
+                    lockEnabled: lockEnabledRef.current,
+                    authInFlight: authInFlight.current,
+                })
+            ) {
+                setLocked(true);
+                setPin('');
+                autoPromptPending.current = true;
+            } else if (next === 'active' && autoPromptPending.current && !authInFlight.current) {
+                autoPromptPending.current = false;
+                if (methodRef.current === 'device') void deviceUnlock();
+            }
         });
         return () => sub.remove();
+    }, [deviceUnlock]);
+
+    // Cold start: the app is already active when this mounts locked.
+    useEffect(() => {
+        if (autoPromptPending.current && appStateRef.current === 'active') {
+            autoPromptPending.current = false;
+            if (methodRef.current === 'device') void deviceUnlock();
+        }
+        // Only on mount: later locks are prompted by the AppState listener.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // Hardware back on the lock screen leaves the app instead of navigating the
@@ -239,9 +333,10 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     }, [locked]);
 
     const waiting = waitUntil > 0;
+    const value = useMemo(() => ({ confirmDeviceAuth }), [confirmDeviceAuth]);
 
     return (
-        <>
+        <AppLockContext.Provider value={value}>
             <View
                 key={generation}
                 style={styles.fill}
@@ -253,6 +348,8 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
             </View>
             {locked ? (
                 <LockScreen
+                    method={method === 'device' ? 'device' : 'pin'}
+                    onDeviceUnlock={deviceUnlock}
                     pin={pin}
                     onPinChange={setPin}
                     onSubmit={submit}
@@ -261,7 +358,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
                     message={message}
                 />
             ) : null}
-        </>
+        </AppLockContext.Provider>
     );
 }
 

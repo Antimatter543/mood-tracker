@@ -153,9 +153,9 @@ describeSqlite('distress wipe, per category (real SQLite, full wipe path)', () =
             ('reminders', '[{"id":"a","label":"Take meds","time":"08:00","enabled":true}]'),
             ('health_connect_opt_in', 'true'),
             ('theme', 'forest'),
-            ('app_lock_enabled', 'true'),
+            ('app_lock', 'pin'),
             ('distress_wipe_enabled', 'true'),
-            ('distress_wipe_scope', '{"leftoverFiles":false}')`);
+            ('distress_wipe_scope', 'everything')`);
         await SecureStore.setItemAsync(BACKUP_KEY, '{"k":1}');
         fs.readDirectoryAsync.mockImplementation(async (dir: string) =>
             dir === fs.documentDirectory ? ['SQLite', 'entry_media', LEFTOVER_BACKUP]
@@ -178,11 +178,11 @@ describeSqlite('distress wipe, per category (real SQLite, full wipe path)', () =
     /** What is never erased, whatever the selection. */
     const expectNeverErased = (c: Ctx) => {
         expect(setting(c.db, 'theme')).toBe('forest');
-        expect(setting(c.db, 'app_lock_enabled')).toBe('true');
+        expect(setting(c.db, 'app_lock')).toBe('pin');
         expect(setting(c.db, 'distress_wipe_enabled')).toBe('false'); // it fired
         // ...and its selection is back to the default: a custom one left in
         // Technical details would show the option had been set up.
-        expect(setting(c.db, 'distress_wipe_scope')).toBe('{}');
+        expect(setting(c.db, 'distress_wipe_scope')).toBe('private');
         expect(countRows(c.db, 'activities', `name <> 'Panic attack'`)).toBe(defaultCatalogue);
         expect(c.deleted.some(p => /SQLite|\.db$/.test(p))).toBe(false);
     };
