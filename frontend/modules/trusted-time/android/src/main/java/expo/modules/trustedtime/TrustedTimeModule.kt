@@ -1,5 +1,6 @@
 package expo.modules.trustedtime
 
+import android.util.Log
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.IOException
@@ -45,13 +46,21 @@ class TrustedTimeModule : Module() {
       val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
       val ctx = SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }
       val l = assets.open("trusted-time/ct_logs.txt").use { CtVerifier.readLogs(InputStreamReader(it)) }
-      if (store.size() == 0 || l.isEmpty()) return false
+      if (store.size() == 0 || l.isEmpty()) {
+        Log.w(TAG, "bundled trust data is empty: ${store.size()} roots, ${l.size} CT logs")
+        return false
+      }
       sslContext = ctx
       logs = l
       true
     } catch (e: Exception) {
+      Log.w(TAG, "bundled trust data could not be loaded", e)
       false
     }
+  }
+
+  companion object {
+    private const val TAG = "SoulSyncTrustedTime"
   }
 
   private fun get(urls: List<String>, timeoutMs: Int): Map<String, Any> {

@@ -43,9 +43,10 @@ async function fetchRoots() {
     const expected = (await download(ROOTS_SHA_URL)).toString('utf8').trim().split(/\s+/)[0];
     const actual = crypto.createHash('sha256').update(pem).digest('hex');
     if (actual !== expected) throw new Error('withTrustedTimeData: cacert.pem does not match its SHA-256');
-    const count = (pem.toString('utf8').match(/-----BEGIN CERTIFICATE-----/g) || []).length;
-    if (count < 50) throw new Error(`withTrustedTimeData: only ${count} roots in cacert.pem`);
-    return pem;
+    // Only the certificate blocks: no names or comments between them.
+    const blocks = pem.toString('utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
+    if (blocks.length < 50) throw new Error(`withTrustedTimeData: only ${blocks.length} roots in cacert.pem`);
+    return blocks.join('\n') + '\n';
 }
 
 /**
