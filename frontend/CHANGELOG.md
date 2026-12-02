@@ -3,6 +3,18 @@
 All notable changes to SoulSync are documented here. Versions follow
 [semver](https://semver.org/); each release ships an APK on GitHub Releases.
 
+## [2.19.0] - 2026-12-03
+
+### Added
+- **Pick a time period on Insights too:** Statistics, Insights, the activity page and "Explore your activities" now share one period. Swipe left or right to step back and forward. It opens on All Time, as before.
+- **Tap any activity to open its page:** from Statistics, Home's recent activities and "Often paired with".
+
+### Fixed
+- **Mood charts** show 10 as its own bar.
+- **Timeline:** the line between entries no longer breaks between cards.
+
+Thanks to makusuko!
+
 ## [2.18.0] - 2026-11-26
 
 ### Added

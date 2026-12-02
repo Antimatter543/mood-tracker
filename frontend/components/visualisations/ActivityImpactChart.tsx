@@ -202,7 +202,7 @@ const ActivityImpactChart = () => {
                 <View style={styles.emptyState}>
                     <Text style={styles.emptyText}>
                         Not enough data available for this time period.
-                        Try selecting a longer timeframe or add more entries with activities.
+                        Try selecting a longer time period or add more entries with activities.
                     </Text>
                 </View>
             </Card>

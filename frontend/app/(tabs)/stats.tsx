@@ -7,7 +7,7 @@ import { PageHeader, pageHeaderFullHeightInset } from '@/components/PageHeader';
 import { LAYOUT_CONTENT_PADDING, LAYOUT_FAB_CLEARANCE } from '@/styles/layout';
 import { EmptyState } from '@/components/EmptyState';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
-import { TOTAL_ENTRIES } from '@/components/visualisations/queries';
+import { TOTAL_ENTRIES_IN_RANGE } from '@/components/visualisations/queries';
 import SectionHeader from '@/components/SectionHeader';
 import StatSummaryCard from '@/components/visualisations/StatSummaryCard';
 import MoodTrendChart from '@/components/visualisations/MoodTrendChart';
@@ -21,27 +21,28 @@ import MonthOverMonthCard from '@/components/visualisations/MonthOverMonthCard';
 import TimeframeSelector from '@/components/TimeframeSelector';
 import PeriodNavigator from '@/components/PeriodNavigator';
 import PeriodSwipe from '@/components/PeriodSwipe';
-import { TimeframeProvider, useTimeframe } from '@/context/TimeframeContext';
+import PeriodHeader from '@/components/PeriodHeader';
 import { useThemeColors } from '@/styles/global';
+import { useTimeframe } from '@/context/TimeframeContext';
 
 /** Fallback used until the sticky header reports its real height via onLayout. */
 const DEFAULT_HEADER_HEIGHT = 96;
 
 const StatisticsContent = () => {
-  const { timeframe, setTimeframe, isCustom } = useTimeframe();
   const colors = useThemeColors();
   const db = useSQLiteContext();
-  // Whole-DB empty check. `null` = still loading (render nothing to avoid a
-  // flash of empty charts before the count returns).
+  const { periodLabel, periodWindow, timeframe, setTimeframe, isCustom } = useTimeframe();
+  // Empty period check (count over the active window). `null` = still loading
+  // (render nothing to avoid a flash of empty charts before the count returns).
   const [hasEntries, setHasEntries] = useState<boolean | null>(null);
 
   // Focus-aware refetch: runs on every focus gain (so returning to this tab
-  // always reflects entries added on other tabs — no app reopen) AND re-runs
-  // while focused when refreshCount changes. The cleanup flips `active=false`
-  // on blur/unmount so a late query never sets state on a backgrounded screen.
+  // always reflects entries added on other tabs — no app reopen) and re-runs
+  // while focused whenever the data version changes (data is written to anywhere).
   const loadHasEntries = useCallback(() => {
     let active = true;
-    db.getFirstAsync<{ count: number }>(TOTAL_ENTRIES)
+    const { start, end } = periodWindow;
+    db.getFirstAsync<{ count: number }>(TOTAL_ENTRIES_IN_RANGE, [start, end])
       .then((row) => {
         if (active) setHasEntries((row?.count ?? 0) > 0);
       })
@@ -53,8 +54,8 @@ const StatisticsContent = () => {
     return () => {
       active = false;
     };
-  }, [db]);
-  useDataRefresh(loadHasEntries, [db]);
+  }, [db, periodWindow]);
+  useDataRefresh(loadHasEntries, [db, periodWindow]);
   // Measure the sticky header instead of hardcoding paddingTop: 120 — the
   // header height varies with font scaling / description length.
   const [headerHeight, setHeaderHeight] = useState(DEFAULT_HEADER_HEIGHT);
@@ -115,14 +116,39 @@ const StatisticsContent = () => {
     return <View style={styles.container} />;
   }
 
-  // Brand-new user: one calm empty state instead of a wall of empty charts.
-  if (!hasEntries) {
+  // Empty period (for a brand-new user that's also an empty database): one
+  // calm empty state instead of a wall of empty charts.
+  // Nothing on All Time = an empty database: a brand-new user. Keep the
+  // calm first-run state (no picker: there is no other period to look at).
+  if (!hasEntries && timeframe === 'alltime' && !isCustom) {
     return (
       <EmptyState
         icon="bar-chart-2"
         title="No data yet"
         subtitle="Log your mood to see your statistics. Your charts and patterns will appear here."
       />
+    );
+  }
+
+  if (!hasEntries) {
+    return (
+      <View style={styles.container}>
+        {/* In-flow picker (not the absolute sticky one), so an empty period
+            still offers the pills and chevrons that leave it. */}
+        <PeriodHeader />
+        <PeriodSwipe
+          style={styles.scrollView}
+          // The header above is in flow, so don't reserve its height:
+          // paddingTop stays 12 instead of headerHeight + 12.
+          contentContainerStyle={[styles.content, { flexGrow: 1, paddingTop: 12 }]}
+        >
+          <EmptyState
+            icon="bar-chart-2"
+            title={`No entries for ${periodLabel}`}
+            subtitle="Swipe left or right to look at another period, or log your mood — your charts and patterns will appear here."
+          />
+        </PeriodSwipe>
+      </View>
     );
   }
 
@@ -154,12 +180,12 @@ const StatisticsContent = () => {
         contentStyle={styles.chartsContainer}
       >
         {/* SECTION 1 — OVERVIEW */}
-        <SectionHeader label="Overview" />
+        <SectionHeader label={`Overview for ${periodLabel}`} />
         <StatSummaryCard />
         <MoodTrendChart />
 
         {/* SECTION 2 — PATTERNS */}
-        <SectionHeader label="Patterns" />
+        <SectionHeader label={`Patterns for ${periodLabel}`} />
         <DailyMoodChart />
         <TimeOfDayChart />
         <MoodHistogram />
@@ -167,7 +193,7 @@ const StatisticsContent = () => {
         <MoodCalendar />
 
         {/* SECTION 3 — ACTIVITIES */}
-        <SectionHeader label="Activities" />
+        <SectionHeader label={`Activities for ${periodLabel}`} />
         <ActivityCorrelationChart />
         <MonthOverMonthCard />
         {/* "Explore your activities" (ActivityExplorer) moved to the bottom of
@@ -185,21 +211,19 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorFa
 
 export default function Stats() {
   return (
-    <TimeframeProvider>
-      <Layout useScrollView={false}>
-        {/* Sits ABOVE StatisticsContent, so the timeframe selector + period
-            navigator (which StatisticsContent pins with `position: absolute;
-            top: 0` inside its own flex:1 box) pin directly under the title
-            rather than under a navigator header bar. Rendering it here — not
-            inside StatisticsContent — also keeps the title on screen through
-            the loading and empty-state branches. */}
-        <PageHeader
-          title="Statistics"
-          style={pageHeaderFullHeightInset}
-          icon={p => <Ionicons name="stats-chart-outline" {...p} />}
-        />
-        <StatisticsContent />
-      </Layout>
-    </TimeframeProvider>
+    <Layout useScrollView={false}>
+      {/* Sits ABOVE StatisticsContent, so the timeframe selector + period
+          navigator (which StatisticsContent pins with `position: absolute;
+          top: 0` inside its own flex:1 box) pin directly under the title
+          rather than under a navigator header bar. Rendering it here — not
+          inside StatisticsContent — also keeps the title on screen through
+          the loading and empty-state branches. */}
+      <PageHeader
+        title="Statistics"
+        style={pageHeaderFullHeightInset}
+        icon={p => <Ionicons name="stats-chart-outline" {...p} />}
+      />
+      <StatisticsContent />
+    </Layout>
   );
 }

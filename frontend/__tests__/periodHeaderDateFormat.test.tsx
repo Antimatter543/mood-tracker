@@ -147,6 +147,9 @@ const renderHeader = async () => {
     const view = await render(<Tree />);
     await waitFor(() => expect(mockDb.getFirstAsync).toHaveBeenCalled());
     await act(async () => {});
+    // The app opens on All Time (TimeframeContext's default); these tests are
+    // about a bounded preset, so pick Month the way a user would.
+    await fireEvent.press(view.getByTestId('set-month'));
     return view;
 };
 
@@ -173,7 +176,7 @@ beforeEach(() => {
 });
 
 describe('the Stats period header follows the date_format setting', () => {
-    // The default preset is 'month' (30 trailing days ending today).
+    // renderHeader picks 'month' (30 trailing days ending today).
     it.each([
         ['system', 'Jul 31 – Aug 29'],
         ['mdy', 'Jul 31 – Aug 29'],
