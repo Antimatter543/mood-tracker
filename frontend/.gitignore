@@ -32,6 +32,8 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+# ...except the PUBLIC certificates the trusted-time tests check (no keys)
+!/__tests__/fixtures/trusted-time/*.pem
 
 # local env files
 .env*.local

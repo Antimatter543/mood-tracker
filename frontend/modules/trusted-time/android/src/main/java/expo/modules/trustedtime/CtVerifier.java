@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -35,6 +36,27 @@ import java.util.Set;
  */
 public final class CtVerifier {
     private CtVerifier() {}
+
+    /** Chrome's CT policy: SCTs from at least two distinct log operators. */
+    public static final int MIN_OPERATORS = 2;
+
+    /**
+     * The whole check for a server chain as presented: the leaf is really
+     * signed by the next certificate, and MIN_OPERATORS log operators vouch
+     * for it. (The chain's trust in a Mozilla root is TLS's job: MozillaRoots.)
+     */
+    public static boolean vouchedFor(List<X509Certificate> chain, Map<String, Log> logs) {
+        if (chain.size() < 2) return false;
+        X509Certificate leaf = chain.get(0);
+        X509Certificate issuer = chain.get(1);
+        if (!leaf.getIssuerX500Principal().equals(issuer.getSubjectX500Principal())) return false;
+        try {
+            leaf.verify(issuer.getPublicKey());
+        } catch (Exception e) {
+            return false;
+        }
+        return verifiedOperators(leaf, issuer, logs) >= MIN_OPERATORS;
+    }
 
     /** OID 1.3.6.1.4.1.11129.2.4.2: the embedded SCT list extension. */
     static final String SCT_LIST_OID = "1.3.6.1.4.1.11129.2.4.2";

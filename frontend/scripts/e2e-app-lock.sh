@@ -328,6 +328,7 @@ tap_id app-lock-method-device; sleep 3
 finger 1; sleep 3
 [[ "$(node_attr app-lock-method-device selected)" == "true" ]]; check "Phone unlock on after the system prompt" "$(( $? == 0 ))"
 has 'resource-id="distress-wipe-switch"'; check "Phone unlock shows no distress option" "$(( $? != 0 ))"
+window_secure; check "flag: screenshots + app-switcher preview blocked with Phone unlock" "$(( $? == 0 ))"
 shot pr-phone-unlock
 home; launch; sleep 3
 # The system prompt opens by itself over the lock screen; uiautomator then sees
@@ -347,9 +348,13 @@ wait_for 'Make a backup first' 6; check "choosing the PIN without a backup is re
 shot pr-backup-first
 tap_text 'OK'; sleep 1
 [[ "$(node_attr app-lock-method-device selected)" == "true" ]]; check "the lock stays on Phone unlock" "$(( $? == 0 ))"
-# Make a backup: the share sheet opens; closing it counts as handed over.
+# Make a backup: the share sheet opens; closing it counts as handed over. The
+# share sheet is another app's screen, so SoulSync locks meanwhile and asks for
+# the phone unlock on return (like any return from the background).
 scroll_back_to_text 'text="Back up"' && tap_text 'Back up'; sleep 4
-adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 3
+has 'text="Unlock SoulSync"|resource-id="app-lock-screen"'; check "back from the share sheet, the lock asks again" "$(( $? == 0 ))"
+finger 1; sleep 3
 wait_for 'Backup ready' 8; check "a backup was made" "$(( $? == 0 ))"
 tap_text 'OK'; sleep 1
 scroll_to_id app-lock-method-pin

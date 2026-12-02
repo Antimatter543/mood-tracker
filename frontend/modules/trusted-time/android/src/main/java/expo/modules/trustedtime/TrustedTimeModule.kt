@@ -6,8 +6,6 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.net.SocketTimeoutException
 import java.net.URL
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
@@ -43,12 +41,7 @@ class TrustedTimeModule : Module() {
     if (sslContext != null && logs != null) return true
     val assets = appContext.reactContext?.assets ?: return false
     return try {
-      val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
-      assets.open("trusted-time/roots.pem").use { input ->
-        CertificateFactory.getInstance("X.509").generateCertificates(input).forEachIndexed { i, c ->
-          store.setCertificateEntry("mozilla-$i", c)
-        }
-      }
+      val store = assets.open("trusted-time/roots.pem").use { MozillaRoots.keyStore(it) }
       val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
       val ctx = SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }
       val l = assets.open("trusted-time/ct_logs.txt").use { CtVerifier.readLogs(InputStreamReader(it)) }
@@ -75,7 +68,7 @@ class TrustedTimeModule : Module() {
         conn.instanceFollowRedirects = false
         conn.connect()
         val chain = conn.serverCertificates.filterIsInstance<X509Certificate>()
-        if (!vouchedFor(chain)) {
+        if (!CtVerifier.vouchedFor(chain, logs!!)) {
           reason = "no_transparency"
           continue
         }
@@ -102,24 +95,5 @@ class TrustedTimeModule : Module() {
       }
     }
     return mapOf("ok" to false, "reason" to reason)
-  }
-
-  /** The leaf is signed by the next certificate, and 2+ CT log operators vouch for it. */
-  private fun vouchedFor(chain: List<X509Certificate>): Boolean {
-    if (chain.size < 2) return false
-    val leaf = chain[0]
-    val issuer = chain[1]
-    if (leaf.issuerX500Principal != issuer.subjectX500Principal) return false
-    return try {
-      leaf.verify(issuer.publicKey)
-      CtVerifier.verifiedOperators(leaf, issuer, logs!!) >= MIN_OPERATORS
-    } catch (e: Exception) {
-      false
-    }
-  }
-
-  companion object {
-    /** Chrome's CT policy asks for SCTs from at least two distinct log operators. */
-    const val MIN_OPERATORS = 2
   }
 }
