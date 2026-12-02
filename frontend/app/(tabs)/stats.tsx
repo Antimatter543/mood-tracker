@@ -21,6 +21,7 @@ import MonthOverMonthCard from '@/components/visualisations/MonthOverMonthCard';
 import TimeframeSelector from '@/components/TimeframeSelector';
 import PeriodNavigator from '@/components/PeriodNavigator';
 import PeriodSwipe from '@/components/PeriodSwipe';
+import PeriodHeader from '@/components/PeriodHeader';
 import { useThemeColors } from '@/styles/global';
 import { useTimeframe } from '@/context/TimeframeContext';
 
@@ -119,18 +120,23 @@ const StatisticsContent = () => {
   // calm empty state instead of a wall of empty charts.
   if (!hasEntries) {
     return (
-      <PeriodSwipe
-        style={styles.scrollView}
-        // No sticky header in this branch, so don't reserve its height:
-        // paddingTop stays 12 instead of headerHeight + 12.
-        contentContainerStyle={[styles.content, { flexGrow: 1, paddingTop: 12 }]}
-      >
-        <EmptyState
-          icon="bar-chart-2"
-          title={`No entries for ${periodLabel}`}
-          subtitle="Swipe left or right to look at another period, or log your mood — your charts and patterns will appear here."
-        />
-      </PeriodSwipe>
+      <View style={styles.container}>
+        {/* In-flow picker (not the absolute sticky one), so an empty period
+            still offers the pills and chevrons that leave it. */}
+        <PeriodHeader />
+        <PeriodSwipe
+          style={styles.scrollView}
+          // The header above is in flow, so don't reserve its height:
+          // paddingTop stays 12 instead of headerHeight + 12.
+          contentContainerStyle={[styles.content, { flexGrow: 1, paddingTop: 12 }]}
+        >
+          <EmptyState
+            icon="bar-chart-2"
+            title={`No entries for ${periodLabel}`}
+            subtitle="Swipe left or right to look at another period, or log your mood — your charts and patterns will appear here."
+          />
+        </PeriodSwipe>
+      </View>
     );
   }
 

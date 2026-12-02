@@ -161,6 +161,9 @@ const renderStats = async () => {
     );
     await waitFor(() => expect(mockDb.getFirstAsync).toHaveBeenCalled());
     await act(async () => {});
+    // The app opens on All Time (TimeframeContext's default); these tests are
+    // about a bounded preset, so pick Month the way a user would.
+    await fireEvent.press(view.getByTestId('set-month'));
     return view;
 };
 

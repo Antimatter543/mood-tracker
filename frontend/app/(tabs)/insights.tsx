@@ -6,6 +6,7 @@ import { Layout } from '@/components/PageContainer';
 import { PageHeader, pageHeaderFullHeightInset } from '@/components/PageHeader';
 import { LAYOUT_CONTENT_PADDING, LAYOUT_FAB_CLEARANCE } from '@/styles/layout';
 import PeriodSwipe from '@/components/PeriodSwipe';
+import PeriodHeader from '@/components/PeriodHeader';
 import { Card } from '@/components/Card';
 import { ThemeColors, useThemeColors } from '@/styles/global';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
@@ -313,6 +314,9 @@ export default function InsightsScreen() {
             <Layout useScrollView={false}>
                 {INSIGHTS_HEADER}
                 <View style={styles.container}>
+                    {/* The picker stays on an empty period, so the way out
+                        (another length, or All Time) is always one tap away. */}
+                    <PeriodHeader />
                     <PeriodSwipe
                         style={styles.scrollView}
                         contentContainerStyle={[styles.contentContainer, { flexGrow: 1 }]}
@@ -334,6 +338,9 @@ export default function InsightsScreen() {
             {INSIGHTS_HEADER}
 
             <View style={styles.container}>
+                {/* Same picker as Statistics, above the swipe area so the pills
+                    and chevrons keep their own touch handling. */}
+                <PeriodHeader />
                 <PeriodSwipe
                     style={styles.scrollView}
                     contentContainerStyle={styles.contentContainer}
