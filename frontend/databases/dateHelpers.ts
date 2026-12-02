@@ -45,7 +45,9 @@ export const DATETIME_FORMAT_RE = /^(\d{4})-(\d{2})-(\d{2})([T ](\d{2}):(\d{2})(
  * by user-local day.
  */
 export function startOfLocalDay(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
+  // convertStringToDate: a bare 'YYYY-MM-DD' key is LOCAL midnight. `new
+  // Date(key)` reads it as UTC midnight, the previous local day west of UTC.
+  const d = convertStringToDate(date);
   const local = new Date(d.getTime());
   local.setHours(0, 0, 0, 0);
   return local.toISOString();
@@ -59,7 +61,7 @@ export function startOfLocalDay(date: Date | string): string {
  * by user-local day.
  */
 export function endOfLocalDay(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
+  const d = convertStringToDate(date); // day key = local day (see startOfLocalDay)
   const local = new Date(d.getTime());
   local.setHours(23, 59, 59, 999);
   return local.toISOString();

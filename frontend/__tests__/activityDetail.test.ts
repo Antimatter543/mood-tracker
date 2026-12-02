@@ -208,6 +208,20 @@ describe('activityMoodImpact', () => {
         expect(r.isMeaningful).toBe(true);
     });
 
+    it('reports whole logged days, even when carryover makes the weights fractional', () => {
+        // Logged on ONE day; carryover spreads part of its weight onto the next
+        // day's entries, so count_with is fractional (it was shown as "1.65 days").
+        const all = [
+            atTime('2026-04-01T09:00:00', 7, 1),
+            atTime('2026-04-01T20:00:00', 6),
+            atTime('2026-04-02T09:00:00', 5),
+            atTime('2026-04-03T09:00:00', 4),
+        ];
+        const r = activityMoodImpact(1, all, MIN_SAMPLES, true);
+        expect(Number.isInteger(r.withCount)).toBe(false); // the weighted gate input
+        expect(r.withDays).toBe(1); // what the copy says
+    });
+
     it('returns per-DAY averages (a busy day counts once)', () => {
         const all = [
             atTime('2026-02-01T09:00:00', 3),

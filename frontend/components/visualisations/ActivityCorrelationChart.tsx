@@ -281,7 +281,7 @@ const ActivityCorrelationChart = () => {
         <View style={styles.emptyState}>
           <Text style={styles.emptyText}>
             Not enough data for {periodLabel}. Change the period or log activities
-            across more days (at least 5 withand 5 without each activity).
+            across more days (at least 5 with and 5 without each activity).
           </Text>
         </View>
       </Card>

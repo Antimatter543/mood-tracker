@@ -13,7 +13,6 @@ import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { EmptyState } from '@/components/EmptyState';
 import {
     startOfLocalDay,
-    endOfLocalDay,
     localDateString,
 } from '@/databases/dateHelpers';
 import {
@@ -188,9 +187,10 @@ export default function InsightsScreen() {
             let active = true;
             (async () => {
                 try {
-                    // Selected period window.
-                    const start = startOfLocalDay(periodWindow.startDay);
-                    const end = endOfLocalDay(periodWindow.endDay);
+                    // Selected period window, as the provider's UTC instants.
+                    // (Not startOfLocalDay(periodWindow.startDay): a bare day key
+                    // parses as UTC midnight there, a day early west of UTC.)
+                    const { start, end } = periodWindow;
                     const today = localDateString(now());
                     // Health Connect cards only exist on Android behind the flag;
                     // skip the read entirely elsewhere.
@@ -304,10 +304,10 @@ export default function InsightsScreen() {
                 active = false;
             };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- query reads only db; setState identities are stable
-        }, [db, periodWindow]);
+        }, [db, periodWindow, carryover]);
     // Focus-aware refetch (replaces useEffect([db, refreshCount])): always
     // reloads when this tab regains focus AND live-updates while focused.
-    useDataRefresh(load, [db, periodWindow]);
+    useDataRefresh(load, [db, periodWindow, carryover]);
 
     if (data && data.totalEntries === 0) {
         return (

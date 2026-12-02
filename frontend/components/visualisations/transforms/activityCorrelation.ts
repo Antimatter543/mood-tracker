@@ -139,7 +139,7 @@ export const aggregateActivityCorrelation = (
     opts: AggregateActivityCorrelationOptions = {}
 ): ActivityCorrelationRow[] => {
     // If there are no rows, just return empty list
-    if (rows.length == 0)
+    if ((rows ?? []).length == 0)
         return [];
 
     const carryover = opts.carryover === true;

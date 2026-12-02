@@ -12,6 +12,17 @@ import {
 import { freezeNow } from '@/testing/clock';
 
 describe('startOfLocalDay', () => {
+  // Insights (PR #44) passed periodWindow.startDay/endDay day keys here, and
+  // `new Date('YYYY-MM-DD')` is UTC midnight: west of UTC that is the previous
+  // local day, so the window ran a day early and dropped today. The pinned
+  // Brisbane suite (UTC+10) cannot show the shift; it was checked with a node
+  // run under TZ=America/New_York (old: 12-01T05:00Z, new: 12-02T05:00Z). This
+  // pins the contract: a day key means that LOCAL day.
+  it('reads a bare YYYY-MM-DD day key as that local day', () => {
+    expect(startOfLocalDay('2026-12-02')).toBe(new Date(2026, 11, 2, 0, 0, 0, 0).toISOString());
+    expect(endOfLocalDay('2026-12-02')).toBe(new Date(2026, 11, 2, 23, 59, 59, 999).toISOString());
+  });
+
   it('returns 00:00:00.000 local time for the given day', () => {
     const date = new Date('2025-05-19T13:42:00');
     const start = new Date(startOfLocalDay(date));

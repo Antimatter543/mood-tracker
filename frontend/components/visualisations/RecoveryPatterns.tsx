@@ -44,7 +44,7 @@ const MAX_ROWS = 5;
 const RecoveryAnalysisCard = () => {
     const colors = useThemeColors();
     const styles = useThemedStyles(colors);
-    const { periodWindow } = useTimeframe();
+    const { periodWindow, earliestEntryDay } = useTimeframe();
     const { format: formatDate } = useDateFormat();
     const db = useSQLiteContext();
     const [analysis, setAnalysis] = useState<RecoveryAnalysis | null>(null);
@@ -71,6 +71,16 @@ const RecoveryAnalysisCard = () => {
     useDataRefresh(load, [db, periodWindow]);
     
     if (!analysis || analysis.episodeCount === 0) return null;
+
+    // The span the analysis actually read: never before the first entry (All
+    // Time would otherwise start in 1969), and with years once it crosses one
+    // (a Year period plus the 90-day lookback is ~15 months, not ~3).
+    const firstDay = localDateString(startDate);
+    const shownStart =
+        earliestEntryDay && earliestEntryDay > firstDay ? earliestEntryDay : firstDay;
+    const shownEnd = localDateString(endDate);
+    const rangeStyle = shownStart.slice(0, 4) === shownEnd.slice(0, 4) ? 'mediumNoYear' : 'medium';
+    const summaryRange = `${formatDate(shownStart, rangeStyle)}–${formatDate(shownEnd, rangeStyle)}`;
 
     const dateRange = (episode: RecoveryEpisode) =>
         `${formatDate(episode.startDate, 'mediumNoYear')} – ${
@@ -121,8 +131,7 @@ const RecoveryAnalysisCard = () => {
             )}
 
             <Text style={styles.body} testID="low-stretch-summary">
-                {summaryLine(analysis.episodeCount,
-                    `${formatDate(startDate, "mediumNoYear")}–${formatDate(endDate, "mediumNoYear")}`)}
+                {summaryLine(analysis.episodeCount, summaryRange)}
             </Text>
             {typical && (
                 <Text style={styles.body} testID="low-stretch-typical">

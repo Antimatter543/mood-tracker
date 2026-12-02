@@ -126,8 +126,8 @@ export const ActivityInsightsDetail: React.FC<{
         return () => {
             active = false;
         };
-    }, [db, currentActivity.id, currentActivity.group_id, periodWindow]);
-    useDataRefresh(load, [db, currentActivity.id, currentActivity.group_id, periodWindow]);
+    }, [db, currentActivity.id, currentActivity.group_id, periodWindow, carryover]);
+    useDataRefresh(load, [db, currentActivity.id, currentActivity.group_id, periodWindow, carryover]);
 
     const model = useMemo(() => {
         const d = data ?? EMPTY_DATA;
@@ -142,7 +142,7 @@ export const ActivityInsightsDetail: React.FC<{
             firstDate: d.activityRows.length > 0 ? d.activityRows[0]?.date ?? null : null,
             lastDate: d.activityRows.length > 0 ? d.activityRows[d.activityRows.length - 1]?.date ?? null : null,
         };
-    }, [data?.activityRows, data?.coRows, data?.allRows, currentActivity.id, currentActivity.name]);
+    }, [data?.activityRows, data?.coRows, data?.allRows, data?.windowStart, currentActivity.id, currentActivity.name, carryover]);
 
     // Re-read the activity after the edit dialog saved or deleted it: gone means
     // it was deleted, so this screen closes; otherwise show the new name/group.
@@ -390,7 +390,7 @@ export const ActivityInsightsDetail: React.FC<{
                             <Text style={styles.cardBody}>
                                 You've logged {currentActivity.name} on{' '}
                                 <Text style={styles.emphasis}>
-                                    {imp.withCount} {imp.withCount === 1 ? 'day' : 'days'}
+                                    {imp.withDays} {imp.withDays === 1 ? 'day' : 'days'}
                                 </Text>
                                 {imp.withAvg !== null
                                     ? ` (averaging ${imp.withAvg.toFixed(1)})`
@@ -486,7 +486,12 @@ export const ActivityInsightsDetail: React.FC<{
                                 {model.co.map((c) => (
                                     <Pressable
                                         key={'button-' + c.id}
-                                        onPress={() => setCurrentActivity(c)}
+                                        onPress={() => {
+                                            // Drop the previous activity's rows first, so its
+                                            // numbers never show under the new name while loading.
+                                            setData(null);
+                                            setCurrentActivity(c);
+                                        }}
                                         style={({ pressed }) => [pressed && styles.chipPressed]}
                                         accessibilityRole="button"
                                         accessibilityLabel={`Open ${c.name} insights`}

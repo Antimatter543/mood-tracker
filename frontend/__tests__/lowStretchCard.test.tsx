@@ -113,10 +113,12 @@ const BANNED = /episode|success|%|recovered|worsening|ongoing/i;
 
 const mockPeriodWindow = jest.fn<PeriodWindow, []>();
 const mockPeriodLabel = jest.fn<string, []>();
+const mockEarliestEntryDay = jest.fn<string | null, []>();
 jest.mock('@/context/TimeframeContext', () => ({
     useTimeframe: () => ({
         periodWindow: mockPeriodWindow(),
         periodLabel: mockPeriodLabel(),
+        earliestEntryDay: mockEarliestEntryDay(),
     }),
 }));
 
@@ -124,6 +126,7 @@ beforeEach(() => {
     freezeNow(FIXED_NOW);
     mockPeriodWindow.mockReturnValue(computePeriodWindow('month', 0, FIXED_DAY));
     mockPeriodLabel.mockReturnValue(formatPeriodLabel('month', 0, FIXED_DAY, 'ymd'));
+    mockEarliestEntryDay.mockReturnValue(null);
     nextId = 1;
     mockDb.getAllAsync.mockClear();
 });
@@ -197,6 +200,29 @@ describe('the card and its detail page', () => {
         );
         // One stretch got back to 6+, so no "usually".
         expect(screen.getByTestId('low-stretch-typical')).toHaveTextContent('Back to 6+ in 3 days');
+    });
+
+    it('on All Time, dates the summary from the first entry, not from 1969', async () => {
+        mockPeriodWindow.mockReturnValue(computePeriodWindow('alltime', 0, FIXED_DAY));
+        mockEarliestEntryDay.mockReturnValue('2026-05-16');
+        recoveryRows = WITH_LOWS();
+        await render(<RecoveryAnalysisCard />);
+        await screen.findByText('After low days');
+
+        expect(screen.getByTestId('low-stretch-summary')).toHaveTextContent(
+            'You have logged 3 low stretches 16 May–15 Jun.',
+        );
+    });
+
+    it('shows years once the span crosses one (a Year period plus the 90-day lookback)', async () => {
+        mockPeriodWindow.mockReturnValue(computePeriodWindow('year', 0, FIXED_DAY));
+        mockEarliestEntryDay.mockReturnValue('2024-01-01');
+        recoveryRows = WITH_LOWS();
+        await render(<RecoveryAnalysisCard />);
+        await screen.findByText('After low days');
+
+        const text = String(screen.getByTestId('low-stretch-summary').props.children);
+        expect(text).toMatch(/2025.*2026/);
 
         expect(screen.getByText('Since 12 Jun')).toBeTruthy();
         expect(screen.getByText('4 days so far')).toBeTruthy();

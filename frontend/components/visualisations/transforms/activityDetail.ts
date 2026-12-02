@@ -25,6 +25,7 @@ import {
     MIN_SAMPLES
 } from './activityCorrelation';
 import { IconFamilyType } from '@/components/iconRegistry';
+import { localDateString } from '@/databases/dateHelpers';
 import { ActivityGroup } from '@/components/types';
 
 // Re-export so consumers can `bucketMoodHistogram` the activity's moods from one
@@ -216,8 +217,14 @@ export type ActivityMoodImpact = {
     withoutAvg: number | null;
     /** withAvg − withoutAvg (null unless both sides exist). */
     delta: number | null;
+    /** Weighted sample size (fractional under carryover): the gate's input. */
     withCount: number;
     withoutCount: number;
+    /**
+     * Whole local days inside the window on which this activity was LOGGED.
+     * What the copy says ("logged Run on 2 days"); withCount is weighted.
+     */
+    withDays: number;
     /** Both sides have ≥ minSamples days — enough to state the comparison. */
     isMeaningful: boolean;
 };
@@ -228,6 +235,21 @@ export type ActivityMoodImpact = {
  * `allEntries` = every entry, day-keyed via localDateString. Impact is calculated based
  * on daily averages, calculated in `aggregateActivityCorrelation`.
  */
+const loggedDays = (
+    activityId: number | null,
+    rows: ActivityCorrelationRawRow[],
+    windowStart: string | undefined,
+): number => {
+    const lowerMs = windowStart ? new Date(windowStart).getTime() : Number.NEGATIVE_INFINITY;
+    const days = new Set<string>();
+    for (const r of rows ?? []) {
+        if (!r || r.activity_id == null || r.activity_id != activityId) continue;
+        if (new Date(r.date).getTime() < lowerMs) continue; // carryover lookback only
+        days.add(localDateString(r.date));
+    }
+    return days.size;
+};
+
 export const activityMoodImpact = (
     activityId: number | null,
     allEntries: ActivityCorrelationRawRow[],
@@ -246,7 +268,7 @@ export const activityMoodImpact = (
         return {
             withAvg: null, withoutAvg: null,
             delta: null,  isMeaningful: false,
-            withCount: 0, withoutCount: 0,
+            withCount: 0, withoutCount: 0, withDays: 0,
         };
 
     const corr = correlations[0];
@@ -262,6 +284,7 @@ export const activityMoodImpact = (
         delta,
         withCount: corr.count_with,
         withoutCount: corr.count_without,
+        withDays: loggedDays(activityId, allEntries, windowStart),
         isMeaningful: meaningful,
     };
 };
