@@ -43,6 +43,8 @@ const baseSettings: Settings = {
     activity_carryover: false,
     date_format: 'system',
     reminders: '[]',
+    distress_wipe_scope: 'private',
+    backup_made_at: '',
 };
 
 const renderSettings = () =>

@@ -373,6 +373,19 @@ export const migrations: Migration[] = [
                 VALUES ('date_format', 'system');
             `);
         }
+    },
+    {
+        // What the distress PIN erases (lib/distressScope.ts), default
+        // 'private'. Key-value row only, no schema change; seeded for
+        // explicitness like migrations 4, 7, 10 and 15. The app lock itself
+        // is not in SQLite (lib/pinStore.ts).
+        version: 16,
+        up: async (db: SQLiteDatabase) => {
+            await db.runAsync(`
+                INSERT OR IGNORE INTO user_settings (key, value)
+                VALUES ('distress_wipe_scope', 'private')
+            `);
+        }
     }
 
     // To add a new migration: create a new entry with the next version number.

@@ -50,6 +50,8 @@ const mockSettings: Settings = {
     activity_carryover: false,
     date_format: 'dmy',
     reminders: '[]',
+    distress_wipe_scope: 'private',
+    backup_made_at: '',
 };
 
 jest.mock('@/context/SettingsContext', () => ({

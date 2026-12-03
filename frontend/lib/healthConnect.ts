@@ -50,6 +50,7 @@ import {
   totalSleepMinutes,
 } from './healthConnectPure';
 import { now } from '@/lib/clock';
+import { withExternalScreen } from '@/lib/externalScreen';
 
 // ─── Lazy native-module resolution ──────────────────────────────────────────
 
@@ -288,7 +289,7 @@ export async function connect(): Promise<HealthConnectPermissionResult> {
     // reflects the real state regardless of what requestPermission returned.)
     try {
       await withTimeout(
-        hc.requestPermission(ALL_READ_PERMISSIONS),
+        withExternalScreen(() => hc.requestPermission(ALL_READ_PERMISSIONS)),
         PERMISSION_PROMPT_TIMEOUT_MS
       );
     } catch {

@@ -54,9 +54,10 @@ jest.mock('@/context/SettingsContext', () => ({
       date_format: 'system',
       reminders: '[]',
     } as Settings,
-    updateSetting: jest.fn(),
+    updateSetting: (k: string, v: unknown) => mockUpdateSetting(k, v),
   }),
 }));
+const mockUpdateSetting = jest.fn(async (_k: string, _v: unknown) => {});
 const mockRefetchEntries = jest.fn();
 jest.mock('@/context/DataContext', () => ({
   useDataContext: () => ({ refetchEntries: mockRefetchEntries }),
@@ -174,6 +175,28 @@ beforeEach(() => {
   jest.restoreAllMocks();
   SecureStoreMock.__reset();
   mockCanDerive.mockReturnValue(true);
+});
+
+describe('a finished backup', () => {
+  it('marks this phone as backed up (the SoulSync PIN needs one first)', async () => {
+    mockUpdateSetting.mockClear();
+    const exportSpy = mockExport();
+    alertSpy();
+    await renderSection();
+    await fireEvent.press(screen.getByText('Back up'));
+    await waitFor(() => expect(exportSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockUpdateSetting).toHaveBeenCalledWith('backup_made_at', expect.stringMatching(/^\d{4}-/)));
+  });
+
+  it('a failed backup marks nothing', async () => {
+    mockUpdateSetting.mockClear();
+    jest.spyOn(dataExport, 'exportDatabaseData').mockResolvedValue({ success: false, message: 'nope' });
+    alertSpy();
+    await renderSection();
+    await fireEvent.press(screen.getByText('Back up'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+    expect(mockUpdateSetting).not.toHaveBeenCalledWith('backup_made_at', expect.anything());
+  });
 });
 
 describe('Encrypt backups switch', () => {

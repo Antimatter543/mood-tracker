@@ -9,6 +9,8 @@ import * as Sharing from 'expo-sharing';
 import { SQLiteDatabase } from 'expo-sqlite';
 
 import { GROUP_ORDER_BY } from '@/databases/groups';
+import { DEVICE_ONLY_SETTING_KEYS } from '@/databases/settings';
+import { withExternalScreen } from '@/lib/externalScreen';
 import { deriveMediaExt, writeBase64ToMediaDir } from '@/databases/mediaHelpers';
 import { withWriteLock, withWriteTransaction } from '@/databases/writeTransaction';
 import { Argon2UnavailableError } from '@/lib/argon2';
@@ -283,7 +285,9 @@ export async function exportDatabaseData(db: SQLiteDatabase): Promise<DatabaseRe
       const activityGroups = await db.getAllAsync(
         `SELECT * FROM activity_groups ${GROUP_ORDER_BY}`
       );
-      const settings = await db.getAllAsync('SELECT * FROM user_settings');
+      // Device-only settings (the app lock) never travel in a backup.
+      const settings = (await db.getAllAsync<{ key: string }>('SELECT * FROM user_settings'))
+        .filter(s => !DEVICE_ONLY_SETTING_KEYS.includes(s.key));
 
       // Create an export object
       const exportData = {
@@ -333,11 +337,13 @@ export async function exportDatabaseData(db: SQLiteDatabase): Promise<DatabaseRe
         };
       }
 
-      await Sharing.shareAsync(tempFilePath, {
-        mimeType: 'application/json',
-        dialogTitle: 'Export Mood Tracker Data',
-        UTI: 'public.json' // for iOS
-      });
+      await withExternalScreen(() =>
+        Sharing.shareAsync(tempFilePath, {
+          mimeType: 'application/json',
+          dialogTitle: 'Export Mood Tracker Data',
+          UTI: 'public.json' // for iOS
+        })
+      );
 
       return {
         success: true,
@@ -359,10 +365,12 @@ export async function exportDatabaseData(db: SQLiteDatabase): Promise<DatabaseRe
     try {
       // Pick a document. Any type: a Daylio backup (.daylio) has no
       // registered MIME type, so an application/json filter would hide it.
-      const result = await DocumentPicker.getDocumentAsync({
-        type: '*/*',
-        copyToCacheDirectory: true
-      });
+      const result = await withExternalScreen(() =>
+        DocumentPicker.getDocumentAsync({
+          type: '*/*',
+          copyToCacheDirectory: true
+        })
+      );
   
       if (result.canceled) {
         return {
@@ -446,6 +454,7 @@ export async function exportDatabaseData(db: SQLiteDatabase): Promise<DatabaseRe
 
       return {
         success: true,
+        restoredBackup: true,
         message: isV3Plus
           ? 'Data imported successfully. Your entries, settings, and photos were restored.'
           : 'Data imported successfully. Note: photo files are not included in this backup and must be re-added manually.'
@@ -831,6 +840,9 @@ export async function applyBackupData(
     // Step 4: Import user settings
     if (importData.data.settings && Array.isArray(importData.data.settings)) {
       for (const setting of importData.data.settings) {
+        // App lock / distress wipe stay as they are on this phone (see
+        // DEVICE_ONLY_SETTING_KEYS).
+        if (DEVICE_ONLY_SETTING_KEYS.includes(setting.key)) continue;
         try {
           await txn.runAsync(
             'INSERT OR REPLACE INTO user_settings (key, value) VALUES (?, ?)',

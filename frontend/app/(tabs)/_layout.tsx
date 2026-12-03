@@ -19,6 +19,7 @@ import { loadStreakStats } from "@/components/visualisations/loadStreakStats";
 import { reconcileReminders } from "@/lib/notifications";
 import { enabledReminders, parseReminders } from "@/lib/reminders";
 import { OverlayProvider } from "@/context/OverlayHost";
+import { AppLockProvider } from "@/context/AppLock";
 import { buildTabBarStyle } from "@/lib/tabBarStyle";
 import { TimeframeProvider } from "@/context/TimeframeContext";
 import { TAB_BUTTON_TEST_IDS } from "@/lib/tabTestIds";
@@ -42,16 +43,22 @@ export default function RootLayout() {
             <DataProvider value={{ refetchEntries }}>
                 <SettingsProvider>
                     <TimeframeProvider>
-                        {/* OverlayProvider hosts our in-tree native-<Modal> replacement.
-                            It MUST sit inside SQLite/Data/Settings so the overlays it
-                            mounts (entry form, settings dropdown) can read those
-                            contexts, and its overlay slots render after <Tabs> so they
-                            paint above the floating tab bar. See context/OverlayHost.tsx. */}
-                        <OverlayProvider>
-                            <NotificationReArm />
-                            <HealthDailySync />
-                            <TabNavigator />
-                        </OverlayProvider>
+                        {/* AppLockProvider: the opt-in app lock. It wraps the
+                            OverlayProvider so its lock screen paints above every
+                            overlay, and stays inside SQLite/Settings (it reads both).
+                            See context/AppLock.tsx. */}
+                        <AppLockProvider>
+                            {/* OverlayProvider hosts our in-tree native-<Modal> replacement.
+                                It MUST sit inside SQLite/Data/Settings so the overlays it
+                                mounts (entry form, settings dropdown) can read those
+                                contexts, and its overlay slots render after <Tabs> so they
+                                paint above the floating tab bar. See context/OverlayHost.tsx. */}
+                            <OverlayProvider>
+                                <NotificationReArm />
+                                <HealthDailySync />
+                                <TabNavigator />
+                            </OverlayProvider>
+                        </AppLockProvider>
                     </TimeframeProvider>
                 </SettingsProvider>
             </DataProvider>

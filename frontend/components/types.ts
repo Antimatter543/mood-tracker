@@ -65,6 +65,8 @@ export type MoodEntry = {
     filePath?: string;  // Add this optional property
     /** Machine-readable reason for a failure the UI handles specially. */
     code?: string;
+    /** A SoulSync backup was restored (not another app's file added). */
+    restoredBackup?: boolean;
   };
   
   // Component Props Types
