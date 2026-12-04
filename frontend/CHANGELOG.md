@@ -3,6 +3,13 @@
 All notable changes to SoulSync are documented here. Versions follow
 [semver](https://semver.org/); each release ships an APK on GitHub Releases.
 
+## [2.21.0] - 2026-12-04
+
+### Added
+- **Per Entry Activity Correlation:** a new switch in Settings. Turn it on to compare your mood on single entries with and without an activity, instead of daily averages. Handy if you log several times a day. Off by default.
+
+Thanks to makusuko!
+
 ## [2.20.0] - 2026-12-04
 
 ### Added
