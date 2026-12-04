@@ -202,7 +202,9 @@ const useStyles = (colors: ThemeColors) =>
  * RECYCLED: FlashList re-uses this component's instance for a different entry
  * as the user scrolls, so the local "delete strip open" flag is
  * `useRecyclingState` keyed on the entry id — a plain useState would open the
- * strip on whatever entry recycled into a cell the user had opened.
+ * strip on whatever entry recycled into a cell the user had opened. The same
+ * flag shows the full note: closed, a note is clamped to 4 lines; open ("More
+ * actions"), the whole note shows, so a long note can be read without editing.
  *
  * MEMOIZED (see the wrapper at the bottom): a parent re-render (a page append, a
  * spinner, a refresh) must not re-render every mounted card while the user is
@@ -265,7 +267,7 @@ const EntryCardImpl: React.FC<EntryCardProps> = ({
                     </View>
                     <ActivityRow activities={entry.activities} colors={colors} />
                     {entry.notes ? (
-                        <Text style={styles.notes} numberOfLines={4}>
+                        <Text style={styles.notes} numberOfLines={actionsOpen ? undefined : 4}>
                             {entry.notes}
                         </Text>
                     ) : null}

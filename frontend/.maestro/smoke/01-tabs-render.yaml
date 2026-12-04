@@ -33,4 +33,4 @@ appId: com.raeduslabs.soulsyncapp
 
 - tapOn:
     id: tab-home
-- assertVisible: "Good (morning|afternoon|evening)"
+- assertVisible: "Good (morning|afternoon|evening|night)"
