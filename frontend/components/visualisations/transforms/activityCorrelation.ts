@@ -100,6 +100,11 @@ export type AggregateActivityCorrelationOptions = {
      */
     carryover?: boolean;
     /**
+     * Whether the activity contribution should be calculated as difference
+     * between single mood entries instead of the daily averages.
+     */
+    perEntry?: boolean;
+    /**
      * UTC ISO instant marking the TRUE window start. Rows earlier than this are
      * treated as activity INSTANCES only — they feed forward decay into the
      * window but are excluded from the day-mood samples and from the with/without
@@ -143,6 +148,7 @@ export const aggregateActivityCorrelation = (
         return [];
 
     const carryover = opts.carryover === true;
+    const perEntry = opts.perEntry === true;
     // Rows strictly before windowStart are activity instances only (pre-window).
     const windowLowerMs =
         typeof opts.windowStart === 'string' && !Number.isNaN(new Date(opts.windowStart).getTime())
@@ -164,7 +170,7 @@ export const aggregateActivityCorrelation = (
         const t = new Date(row.date).getTime();
         if (Number.isNaN(t)) continue;
 
-        const key = localDateString(row.date);
+        const key = !perEntry ? localDateString(row.date) : row.entry_id.toString();
         const inWindow = t >= windowLowerMs;
 
         // Mood universe: IN-WINDOW entries only, de-duped by id (the join
@@ -193,7 +199,8 @@ export const aggregateActivityCorrelation = (
         }
     }
 
-    // Per local day: mean mood + the day's entry instants (for exposure).
+    // perEntry = false: calculates per local day mean mood + the day's entry instants (for dayExposure).
+    // perEntry = true: stores the entry mood + the entry instant (for dayExposure).
     const sums = new Map<string, { sum: number; count: number }>();
     const keyedEntries = new Map<string, { time: number }[]>();
     for (const { t: time, mood, key } of entries.values()) {
@@ -241,7 +248,8 @@ export const aggregateActivityCorrelation = (
                 // Binary same-day or same-entry membership
                 exposure = sameEntry;
             } else {
-                // Mean over the day's entries of max(sameDayTerm, forwardTerm).
+                // Mean over the day's entries of max(sameDayTerm, forwardTerm), when perEntry is false.
+                // Otherwise gets just the single entry as list for convenience.
                 const list = keyedEntries.get(entry)!;
                 let acc = 0;
                 for (const e of list) {

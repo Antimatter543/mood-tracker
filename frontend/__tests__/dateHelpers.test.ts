@@ -306,6 +306,7 @@ describe('daysBetween', () => {
     // UTC time
     a = '2025-05-19T12:00:00Z';
     b = '2025-05-22T12:00:00Z';
+
     expect(daysBetween(a, b)).toBe(3);
     expect(daysBetween(b, a)).toBe(-3);
 

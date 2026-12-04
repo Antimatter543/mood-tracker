@@ -178,6 +178,7 @@ export default function InsightsScreen() {
     const { periodLabel, periodWindow, timeframe, isCustom } = useTimeframe();
     const { settings } = useSettings();
     const carryover = settings.activity_carryover;
+    const perEntry = settings.activity_per_entry;
     const [data, setData] = useState<Insights | null>(null);
 
     // Sync loader returning a cleanup: the `active` flag (flipped on
@@ -229,7 +230,7 @@ export default function InsightsScreen() {
                     // in JS (localDateString / aggregate*) — see queries.ts.
                     const dow = buildDowPatternData(aggregateDowRows(dowRawRows));
                     const corr = computeActivityCorrelation(
-                        aggregateActivityCorrelation(activityRawRows, { carryover })
+                        aggregateActivityCorrelation(activityRawRows, { carryover, perEntry })
                     );
                     // Most uplifting activities = largest positive, meaningful deltas
                     // (top 3). Empty when none lift mood, which drives the empty state.
@@ -304,10 +305,10 @@ export default function InsightsScreen() {
                 active = false;
             };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- query reads only db; setState identities are stable
-        }, [db, periodWindow, carryover]);
+        }, [db, periodWindow, carryover, perEntry]);
     // Focus-aware refetch (replaces useEffect([db, refreshCount])): always
     // reloads when this tab regains focus AND live-updates while focused.
-    useDataRefresh(load, [db, periodWindow, carryover]);
+    useDataRefresh(load, [db, periodWindow, carryover, perEntry]);
 
     // Nothing on All Time = an empty database: the first-run state, no picker.
     if (data && data.totalEntries === 0 && timeframe === 'alltime' && !isCustom) {

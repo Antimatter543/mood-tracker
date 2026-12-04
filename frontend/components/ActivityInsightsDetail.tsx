@@ -92,6 +92,7 @@ export const ActivityInsightsDetail: React.FC<{
     const { periodLabel, periodWindow } = useTimeframe();
     const { settings } = useSettings();
     const carryover = settings.activity_carryover;
+    const perEntry = settings.activity_per_entry;
     const [currentActivity, setCurrentActivity] = useState(activity);
     const [editorVisible, setEditorVisible] = useState<boolean>(false);
 
@@ -135,14 +136,14 @@ export const ActivityInsightsDetail: React.FC<{
         return {
             stats: activityMoodStats(moods),
             variability: classifyVariability(moods, { label: currentActivity.name }),
-            impact: activityMoodImpact(currentActivity.id, d.allRows, MIN_SAMPLES, carryover, d.windowStart),
+            impact: activityMoodImpact(currentActivity.id, d.allRows, MIN_SAMPLES, carryover, d.windowStart, perEntry),
             buckets: bucketMoodHistogram(d.activityRows),
-            trend: moodTrendForActivity(d.activityRows),
+            trend: moodTrendForActivity(d.activityRows, perEntry),
             co: topCoOccurring(d.coRows),
             firstDate: d.activityRows.length > 0 ? d.activityRows[0]?.date ?? null : null,
             lastDate: d.activityRows.length > 0 ? d.activityRows[d.activityRows.length - 1]?.date ?? null : null,
         };
-    }, [data?.activityRows, data?.coRows, data?.allRows, data?.windowStart, currentActivity.id, currentActivity.name, carryover]);
+    }, [data?.activityRows, data?.coRows, data?.allRows, data?.windowStart, currentActivity.id, currentActivity.name, carryover, perEntry]);
 
     // Re-read the activity after the edit dialog saved or deleted it: gone means
     // it was deleted, so this screen closes; otherwise show the new name/group.
@@ -390,7 +391,9 @@ export const ActivityInsightsDetail: React.FC<{
                             <Text style={styles.cardBody}>
                                 You've logged {currentActivity.name} on{' '}
                                 <Text style={styles.emphasis}>
-                                    {imp.withDays} {imp.withDays === 1 ? 'day' : 'days'}
+                                    {perEntry
+                                        ? `${imp.withEntries} ${imp.withEntries === 1 ? 'entry' : 'entries'}`
+                                        : `${imp.withDays} ${imp.withDays === 1 ? 'day' : 'days'}`}
                                 </Text>
                                 {imp.withAvg !== null
                                     ? ` (averaging ${imp.withAvg.toFixed(1)})`
@@ -403,7 +406,7 @@ export const ActivityInsightsDetail: React.FC<{
 
                     {/* (c) Distribution histogram */}
                     <Card>
-                        <Text style={styles.cardTitle}>How those days are distributed</Text>
+                        <Text style={styles.cardTitle}>How those {perEntry ? 'entries' : 'days'} are distributed</Text>
                         <Text style={styles.cardBody}>
                             How often your mood on {currentActivity.name} lands at each level.
                         </Text>
@@ -518,7 +521,9 @@ export const ActivityInsightsDetail: React.FC<{
                         <Card>
                             <Text style={styles.cardTitle}>Trend over time</Text>
                             <Text style={styles.cardBody}>
-                                Your daily average mood on {currentActivity.name} days, oldest to newest.
+                                {perEntry
+                                    ? `Your mood on each ${currentActivity.name} entry, oldest to newest.`
+                                    : `Your daily average mood on ${currentActivity.name} days, oldest to newest.`}
                             </Text>
                             <Sparkline
                                 values={model.trend.map((t) => t.avg)}

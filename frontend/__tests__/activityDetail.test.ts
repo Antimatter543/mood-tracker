@@ -238,9 +238,41 @@ describe('activityMoodImpact', () => {
         expect(r.isMeaningful).toBe(false); // < MIN_SAMPLES on each side
     });
 
+    it('compares single entries when perEntry is true', () => {
+        const all = [
+            // Activity not logged
+            atTime('2026-02-01T09:00:00', 3),
+            atTime('2026-02-01T12:00:00', 4),
+            atTime('2026-02-01T15:00:00', 2),
+            // Activity logged
+            atTime('2026-02-02T09:00:00', 8, 1),
+            atTime('2026-02-02T18:00:00', 10, 1)
+        ];
+        const r = activityMoodImpact(1, all, MIN_SAMPLES, false, undefined, true);
+        expect(r.withAvg).toBe(9);
+        expect(r.withoutAvg).toBe(3);
+        expect(r.withCount).toBe(2);
+        expect(r.withoutCount).toBe(3);
+        expect(r.withEntries).toBe(2); // what the per-entry copy says
+        expect(r.isMeaningful).toBe(false); // < MIN_SAMPLES on each side
+    });
+
     it('is null-safe when a side is empty', () => {
         const only = [at('2026-03-01', 7, 1)];
         let r = activityMoodImpact(1, only); // every day is a "with" day
+        expect(r.withAvg).toBe(7);
+        expect(r.withoutAvg).toBeNull();
+        expect(r.delta).toBeNull();
+        expect(r.isMeaningful).toBe(false);
+
+        // (minSamples, carryover, windowStart, perEntry)
+        r = activityMoodImpact(1, only, MIN_SAMPLES, false, undefined, true); // every entry is a "with" entry
+        expect(r.withAvg).toBe(7);
+        expect(r.withoutAvg).toBeNull();
+        expect(r.delta).toBeNull();
+        expect(r.isMeaningful).toBe(false);
+
+        r = activityMoodImpact(1, only, MIN_SAMPLES, true, undefined, true);
         expect(r.withAvg).toBe(7);
         expect(r.withoutAvg).toBeNull();
         expect(r.delta).toBeNull();
@@ -253,6 +285,9 @@ describe('activityMoodImpact', () => {
 
         expect(() => activityMoodImpact(1, [], MIN_SAMPLES, true)).not.toThrow();
         expect(activityMoodImpact(1, []).withAvg).toBeNull();
+        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, false, undefined, true)).not.toThrow();
+        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, true, undefined, true)).not.toThrow();
+        expect(activityMoodImpact(1, [], MIN_SAMPLES, false, undefined, true).withAvg).toBeNull();
     });
 
     it('delta is calculated from the rounded averages, with enough decimals', () => {
@@ -287,7 +322,7 @@ describe('activityMoodImpact', () => {
 });
 
 describe('moodTrendForActivity', () => {
-    it('returns per-local-day averages oldest→newest', () => {
+    it('returns per-local-day averages oldest→newest when perEntry is false or missing', () => {
         const rows = [
             at('2026-04-02', 6),
             at('2026-04-01', 4),
@@ -297,10 +332,39 @@ describe('moodTrendForActivity', () => {
             { day: '2026-04-01', avg: 6 },
             { day: '2026-04-02', avg: 6 },
         ]);
+        expect(moodTrendForActivity(rows, false)).toEqual([
+            { day: '2026-04-01', avg: 6 },
+            { day: '2026-04-02', avg: 6 },
+        ]);
+    });
+
+    it('returns sigle entry values oldest→newest when perEntry is true', () => {
+        const rows = [
+            atTime('2026-04-02T09:00:00', 6),
+            atTime('2026-04-01T09:00:00', 4),
+            atTime('2026-04-01T21:00:00', 8),
+        ];
+        expect(moodTrendForActivity(rows, true)).toEqual([
+            { day: '2026-04-01T09:00:00', avg: 4 },
+            { day: '2026-04-01T21:00:00', avg: 8 },
+            { day: '2026-04-02T09:00:00', avg: 6 },
+        ]);
     });
 
     it('is empty on empty input', () => {
         expect(moodTrendForActivity([])).toEqual([]);
+    });
+
+    it('skips null rows and non-string dates in the per-entry trend', () => {
+        const rows = [
+            null,
+            { entry_id: 98, date: null, mood: 5 },
+            { entry_id: 99, date: 'not-a-date', mood: 5 },
+            atTime('2026-04-02T09:00:00', 6),
+        ] as any;
+        expect(moodTrendForActivity(rows, true)).toEqual([
+            { day: '2026-04-02T09:00:00', avg: 6 },
+        ]);
     });
 });
 
