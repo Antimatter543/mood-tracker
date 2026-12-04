@@ -100,16 +100,17 @@ local-day key still comes from `localDateString`, never `.slice(0,10)`.
   (`addActivityGroup`, the Daylio import), the backup's own values on a Restore (which replaces
   every group). A bare `INSERT (name)` collapses new rows to the default `0` and reshuffles
   the user's arrangement. The `id` tiebreak keeps pre-column rows ordered.
+- `moveActivityToGroup` never touches `entry_activities` — entry history follows the
+  activity. Positions stay contiguous 1..N in BOTH groups.
 
 ## Restore replaces, imports add (`data-export.ts`, 2026-12-04)
 
 A SoulSync Restore (`applyBackupData`, `replaceWithBackup`) makes the data EXACTLY the backup:
 entries (binned too), links, photos, activities and groups are deleted and re-inserted with the
 backup's ids, in one write transaction. Settings: the backup's keys win, keys it lacks are kept.
-health_metrics is kept. Old photo files are unlinked only after COMMIT. A Daylio import
+health_metrics is kept. Old photo files are unlinked only after COMMIT. Orphan activities (group
+not in the backup, left by an FK-off group delete) are skipped, not fatal. A Daylio import
 (`appendEntries`) adds and never deletes. Proof: `__tests__/backupRestoreReplace.integration.test.ts`.
-- `moveActivityToGroup` never touches `entry_activities` — entry history follows the
-  activity. Positions stay contiguous 1..N in BOTH groups.
 
 ## Testing the SQL layer
 

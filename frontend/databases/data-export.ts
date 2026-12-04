@@ -686,8 +686,10 @@ async function mediaPaths(txn: SQLiteDatabase): Promise<Set<string>> {
  *
  * Strict where the old data is at stake: a group, activity or entry that will
  * not insert throws, and the transaction rolls back to the old data. Lenient
- * only where nothing is lost: a link to an activity the backup does not list
- * (cannot happen in an exported file) and a malformed setting are skipped.
+ * only where nothing the user can see is lost: an orphan activity (its group
+ * is not in the backup; the app never showed it), a link to an activity the
+ * backup does not list (an orphan's links land here), and a malformed setting
+ * are skipped with a warning.
  */
 async function replaceWithBackup(
   txn: SQLiteDatabase,
@@ -722,7 +724,14 @@ async function replaceWithBackup(
   for (const activity of activities) {
     const groupId = groupIds.get(activity.group_id);
     if (groupId === undefined) {
-      throw new Error(`The activity "${activity.name}" belongs to a group that is not in this backup. Nothing was changed.`);
+      // An ORPHAN: real exports can hold one. The export is a plain
+      // `SELECT * FROM activities`, and a group deleted on a connection with
+      // foreign_keys OFF (older builds, or the FK-off rebuild window in
+      // lifecycle.ts) left its activities behind. The app never shows them
+      // (activities are listed by group), so skip it rather than refuse the
+      // whole restore; its entry links then fall into the unknown-activity skip.
+      console.warn(`Skipping activity "${activity.name}": its group ${activity.group_id} is not in this backup`);
+      continue;
     }
     const inserted = await txn.runAsync(
       `INSERT INTO activities (id, name, group_id, icon_family, icon_name, position)

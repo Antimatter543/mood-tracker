@@ -285,7 +285,8 @@ describeSqlite('Restore replaces the data with the backup (real SQLite, shipped 
   describe('a failure part-way leaves the old data exactly as it was', () => {
     const badBackups: [string, (b: ReturnType<typeof makeBackup>) => void][] = [
       ['an entry that breaks NOT NULL (no mood)', (b) => { b.data.entries[60].mood = null; }],
-      ['an activity whose group is not in the backup (FK)', (b) => { b.data.activities[4].group_id = 42; }],
+      ['two groups with the same id', (b) => { b.data.activityGroups[2].id = 1; }],
+      ['a group with no name (NOT NULL)', (b) => { (b.data.activityGroups[1] as any).name = null; }],
       ['two entries with the same id', (b) => { b.data.entries[80].id = 3; }],
     ];
 
@@ -315,6 +316,37 @@ describeSqlite('Restore replaces the data with the backup (real SQLite, shipped 
       }
       expect(writtenMedia()).toEqual([]);
     });
+  });
+
+  // Real exports can carry an ORPHAN activity: the export is `SELECT * FROM
+  // activities`, and a group deleted with foreign_keys OFF (older builds, the
+  // FK-off rebuild in lifecycle.ts) left its activities behind. The app never
+  // shows them, so refusing the restore over one would lock the user out.
+  it('an orphan activity (its group is not in the backup) is skipped with its links; everything else is exact', async () => {
+    seedLocal(db, 50);
+    const backup = makeBackup(30);
+    const orphan = { id: 40, name: 'Knitting', group_id: 99, icon_family: 'Feather', icon_name: 'scissors', position: 1 };
+    backup.data.activities.push(orphan);
+    // Entry 6 also links the orphan.
+    const six = backup.data.entries[5];
+    six.activity_ids = `${six.activity_ids},40`;
+    six.activity_names = `${six.activity_names},Knitting`;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await applyBackupData(backup);
+    warn.mockRestore();
+
+    expect(result.importedEntries).toBe(30);
+    const after = snapshot(db);
+    expect(after.activity_groups).toEqual(backup.data.activityGroups);
+    expect(after.activities).toEqual(backup.data.activities.filter((a) => a !== orphan));
+    expect(after.entries).toHaveLength(30);
+    expect(countRows(db, 'entry_activities', 'activity_id = 40')).toBe(0);
+    // Every other link is exactly what the backup recorded.
+    const names = linkedNames(db);
+    for (const e of backup.data.entries) {
+      expect(names[e.id]).toEqual(e.activity_names!.split(',').filter((n) => n !== 'Knitting').sort());
+    }
   });
 
   it('a v1 backup (no icon_family, sort_order, starred_at or photos) restores, with the old fallbacks', async () => {
