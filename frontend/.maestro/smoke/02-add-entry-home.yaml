@@ -12,7 +12,7 @@ appId: com.raeduslabs.soulsyncapp
     file: subflows/add-entry.yaml
     env:
       NOTE: smoke-home
-- assertVisible: "Good (morning|afternoon|evening)"
+- assertVisible: "Good (morning|afternoon|evening|night)"
 - assertVisible: "5\\.0"
 - assertNotVisible: "No entry yet"
 - takeScreenshot: 02-home-after-add
