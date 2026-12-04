@@ -1,30 +1,25 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ThemeColors, useThemeColors } from '@/styles/global';
 import { Card } from '@/components/Card';
-import { OverlayModal } from '../OverlayModal';
-import ActivityInsightsDetail from '../ActivityInsightsDetail';
-import { Activity } from '../types';
-import { getActivity } from '@/databases/activities';
-import { useSQLiteContext } from 'expo-sqlite';
 import { ActivityCorrelationResult } from './transforms/activityCorrelation';
 import { Feather } from '@expo/vector-icons';
 
 type TopActivitiesCardProps = {
     /** Activities that lift mood, strongest first. Empty = not enough signal yet. */
     activities: ActivityCorrelationResult[];
+    /** Opens the activity's page; the screen owns it (see useActivityPage). */
+    onOpenActivity: (activityId: number) => void;
 };
 
 /**
  * "What lifts your mood" — one sentence per top activity (the caller caps the
  * list), or a gentle "keep logging" hint when no activity lifts mood yet.
  */
-const TopActivitiesCard: React.FC<TopActivitiesCardProps> = ({ activities }) => {
+const TopActivitiesCard: React.FC<TopActivitiesCardProps> = ({ activities, onOpenActivity }) => {
     const colors = useThemeColors();
     const styles = useStyles(colors);
-    const db = useSQLiteContext();
-    const [selected, setSelected] = useState<Activity | null>(null);
 
     return (
         <Card>
@@ -49,10 +44,7 @@ const TopActivitiesCard: React.FC<TopActivitiesCardProps> = ({ activities }) => 
                             pressed && styles.pressed,
                             styles.rowContainer,
                         ]}
-                        onPress={async () => {
-                            const activity = await getActivity(db, a.activity_id);
-                            setSelected(activity);
-                        }}
+                        onPress={() => onOpenActivity(a.activity_id)}
                         accessibilityRole="button"
                         accessibilityLabel={`Show activity details for ${a.activity_name}.`}
                     >
@@ -76,11 +68,6 @@ const TopActivitiesCard: React.FC<TopActivitiesCardProps> = ({ activities }) => 
                     </Pressable>
                 ))
             )}
-            <OverlayModal visible={selected !== null} onClose={() => setSelected(null)} fullScreen>
-                {selected && (
-                    <ActivityInsightsDetail activity={selected} onClose={() => setSelected(null)} />
-                )}
-            </OverlayModal>
         </Card>
     );
 };

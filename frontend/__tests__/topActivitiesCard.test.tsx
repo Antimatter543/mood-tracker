@@ -172,14 +172,14 @@ const correlation = (id: number, name: string, delta: number): ActivityCorrelati
 
 describe('TopActivitiesCard', () => {
     it('shows the title and the empty-state hint when there are no activities', async () => {
-        const { getByText } = await render(<TopActivitiesCard activities={[]} />);
+        const { getByText } = await render(<TopActivitiesCard activities={[]} onOpenActivity={jest.fn()} />);
         expect(getByText('What lifts your mood')).toBeTruthy();
         expect(getByText(EMPTY_HINT)).toBeTruthy();
     });
 
     it('renders one sentence and no empty hint for a single activity', async () => {
         const { getByText, queryByText, queryAllByText } = await render(
-            <TopActivitiesCard activities={[correlation(5, 'Walking', 1.5)]} />
+            <TopActivitiesCard activities={[correlation(5, 'Walking', 1.5)]} onOpenActivity={jest.fn()} />
         );
         expect(getByText('Walking')).toBeTruthy();
         expect(getByText('+1.5')).toBeTruthy(); // delta, 1 decimal
@@ -192,6 +192,7 @@ describe('TopActivitiesCard', () => {
         const { getAllByText, getByText, queryByText } = await render(
             <TopActivitiesCard
                 activities={[correlation(5, 'Walking', 1.5), correlation(6, 'Reading', 1.0), correlation(7, 'Cooking', 0.5)]}
+                onOpenActivity={jest.fn()}
             />
         );
         expect(getAllByText(/When you log/)).toHaveLength(3);
@@ -199,21 +200,19 @@ describe('TopActivitiesCard', () => {
         expect(queryByText(EMPTY_HINT)).toBeNull();
     });
 
-    it('opens activity details when activity tapped', async () => {
+    it('asks the screen to open the activity page when an activity is tapped', async () => {
+        // The page itself is hosted by the screen (useActivityPage, covered by
+        // activityPageSurvivesEmptyPeriod.test.tsx), so a card only reports the id.
+        const onOpenActivity = jest.fn();
         await render(
             <TopActivitiesCard
                 activities={[correlation(5, 'Walking', 1.5)]}
+                onOpenActivity={onOpenActivity}
             />
         );
-        
-        await act(async () => {
-            const details = screen.getByRole('button', { name: /^Show activity details for Walking/i})
-            fireEvent.press(details);
-        });
 
-        // Title should be Run now and Walk should not be present (as coRows is empty)
-        await waitFor(() => expect(screen.getByTestId('activity-detail-title')?.children[0]?.toString()).toBe('Walking'));
-        await waitFor(() => expect(screen.getByText(`${entryRows.length} ${entryRows.length == 1 ? 'entry' : 'entries'}`)).toBeTruthy());
-        await waitFor(() => expect(screen.getByText('How often your mood on Walking lands at each level.')).toBeTruthy());
-    });    
+        await fireEvent.press(screen.getByRole('button', { name: /^Show activity details for Walking/i }));
+
+        expect(onOpenActivity).toHaveBeenCalledWith(5);
+    });
 });

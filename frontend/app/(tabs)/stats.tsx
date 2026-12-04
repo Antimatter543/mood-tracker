@@ -24,11 +24,12 @@ import PeriodSwipe from '@/components/PeriodSwipe';
 import PeriodHeader from '@/components/PeriodHeader';
 import { useThemeColors } from '@/styles/global';
 import { useTimeframe } from '@/context/TimeframeContext';
+import { useActivityPage } from '@/hooks/useActivityPage';
 
 /** Fallback used until the sticky header reports its real height via onLayout. */
 const DEFAULT_HEADER_HEIGHT = 96;
 
-const StatisticsContent = () => {
+const StatisticsContent = ({ onOpenActivity }: { onOpenActivity: (activityId: number) => void }) => {
   const colors = useThemeColors();
   const db = useSQLiteContext();
   const { periodLabel, periodWindow, timeframe, setTimeframe, isCustom } = useTimeframe();
@@ -194,7 +195,7 @@ const StatisticsContent = () => {
 
         {/* SECTION 3 — ACTIVITIES */}
         <SectionHeader label={`Activities for ${periodLabel}`} />
-        <ActivityCorrelationChart />
+        <ActivityCorrelationChart onOpenActivity={onOpenActivity} />
         <MonthOverMonthCard />
         {/* "Explore your activities" (ActivityExplorer) moved to the bottom of
               the Home tab — see app/(tabs)/index.tsx. */}
@@ -210,6 +211,10 @@ const StatisticsContent = () => {
 export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorFallback';
 
 export default function Stats() {
+  // The activity page is hosted here, ABOVE StatisticsContent's branches: swiping
+  // inside the page can land on a period with no entries, which swaps the whole
+  // body for the "No entries" state and would unmount a page hosted below it.
+  const { openActivity, activityPage } = useActivityPage();
   return (
     <Layout useScrollView={false}>
       {/* Sits ABOVE StatisticsContent, so the timeframe selector + period
@@ -223,7 +228,8 @@ export default function Stats() {
         style={pageHeaderFullHeightInset}
         icon={p => <Ionicons name="stats-chart-outline" {...p} />}
       />
-      <StatisticsContent />
+      <StatisticsContent onOpenActivity={openActivity} />
+      {activityPage}
     </Layout>
   );
 }

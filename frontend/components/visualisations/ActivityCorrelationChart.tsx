@@ -22,11 +22,7 @@ import {
   type ActivityCorrelationRawRow,
   type ActivityCorrelationResult,
 } from './transforms/activityCorrelation';
-import { OverlayModal } from '../OverlayModal';
-import ActivityInsightsDetail from '../ActivityInsightsDetail';
-import { getActivity } from '@/databases/activities';
 import { Feather } from '@expo/vector-icons';
-import { Activity } from '../types';
 
 const BAR_HEIGHT = 12;
 const MAX_MOOD = 10;
@@ -167,7 +163,9 @@ const CorrelationRow = ({
   );
 };
 
-const ActivityCorrelationChart = () => {
+/** `onOpenActivity` opens the activity's page. The screen owns that page (see
+ *  useActivityPage), so it outlives this card when the period changes. */
+const ActivityCorrelationChart = ({ onOpenActivity }: { onOpenActivity: (activityId: number) => void }) => {
   const colors = useThemeColors();
   const db = useSQLiteContext();
   const { periodLabel, periodWindow } = useTimeframe();
@@ -178,11 +176,6 @@ const ActivityCorrelationChart = () => {
   const [excluded, setExcluded] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
-  // The open activity page lives HERE, not in a row: swiping inside the page
-  // steps the shared period, the chart refetches, and the activity can drop out
-  // of the new period's list (or the whole card can fall to "Not enough data").
-  // A row-owned page would unmount with its row and close under the user.
-  const [selected, setSelected] = useState<Activity | null>(null);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -208,13 +201,6 @@ const ActivityCorrelationChart = () => {
       updateSetting(db, EXCLUDED_KEY, serializeExcludedActivities(next)).catch(
         (error) => console.error('Error saving excluded activities:', error),
       );
-    },
-    [db],
-  );
-
-  const handleOpen = useCallback(
-    async (activityId: number) => {
-      setSelected(await getActivity(db, activityId));
     },
     [db],
   );
@@ -269,21 +255,6 @@ const ActivityCorrelationChart = () => {
     [meaningful, excluded, expanded],
   );
 
-  const detailModal = (
-    <OverlayModal
-      visible={selected !== null}
-      onClose={() => setSelected(null)}
-      fullScreen
-    >
-      {selected && (
-        <ActivityInsightsDetail
-          activity={selected}
-          onClose={() => setSelected(null)}
-        />
-      )}
-    </OverlayModal>
-  );
-
   if (meaningful.length < MIN_MEANINGFUL_ITEMS) {
     return (
       <Card>
@@ -294,7 +265,6 @@ const ActivityCorrelationChart = () => {
             across more {perEntry ? 'entries' : 'days'} (at least 5 with and 5 without each activity).
           </Text>
         </View>
-        {detailModal}
       </Card>
     );
   }
@@ -312,7 +282,7 @@ const ActivityCorrelationChart = () => {
       negativeColor={negativeColor}
       carryover={carryover}
       onExclude={handleExclude}
-      onOpen={handleOpen}
+      onOpen={onOpenActivity}
     />
   );
 
@@ -424,8 +394,6 @@ const ActivityCorrelationChart = () => {
           )}
         </View>
       )}
-
-      {detailModal}
     </Card>
   );
 };
