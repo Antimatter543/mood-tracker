@@ -48,6 +48,7 @@ const CorrelationRow = ({
   negativeColor,
   carryover,
   onExclude,
+  onOpen,
 }: {
   item: ActivityCorrelationResult;
   colors: ThemeColors;
@@ -56,21 +57,15 @@ const CorrelationRow = ({
   negativeColor: string;
   carryover: boolean;
   onExclude: (name: string) => void;
+  onOpen: (activityId: number) => void;
 }) => {
   const deltaPositive = item.delta >= 0;
-  const db = useSQLiteContext();
-  const [selected, setSelected] = useState<Activity | null>(null);
 
-  const onSelectActivity = async (id: number) => {
-      const activity = await getActivity(db, id);
-      setSelected(activity);
-  };
-  
   return (
     <View style={styles.row}>
       <Pressable
           key={item.activity_id}
-          onPress={() => onSelectActivity(item.activity_id)}
+          onPress={() => onOpen(item.activity_id)}
           style={({ pressed }) => [
               pressed && styles.rowPressed,
           ]}
@@ -168,19 +163,6 @@ const CorrelationRow = ({
           ? `n ≈ ${Math.round(item.count_with)} with / ${Math.round(item.count_without)} without`
           : `n = ${item.count_with} with / ${item.count_without} without`}
       </Text>
-
-      <OverlayModal
-          visible={selected !== null}
-          onClose={() => setSelected(null)}
-          fullScreen
-      >
-          {selected && (
-              <ActivityInsightsDetail
-                  activity={selected}
-                  onClose={() => setSelected(null)}
-              />
-          )}
-      </OverlayModal>
     </View>
   );
 };
@@ -196,6 +178,11 @@ const ActivityCorrelationChart = () => {
   const [excluded, setExcluded] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
+  // The open activity page lives HERE, not in a row: swiping inside the page
+  // steps the shared period, the chart refetches, and the activity can drop out
+  // of the new period's list (or the whole card can fall to "Not enough data").
+  // A row-owned page would unmount with its row and close under the user.
+  const [selected, setSelected] = useState<Activity | null>(null);
 
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -221,6 +208,13 @@ const ActivityCorrelationChart = () => {
       updateSetting(db, EXCLUDED_KEY, serializeExcludedActivities(next)).catch(
         (error) => console.error('Error saving excluded activities:', error),
       );
+    },
+    [db],
+  );
+
+  const handleOpen = useCallback(
+    async (activityId: number) => {
+      setSelected(await getActivity(db, activityId));
     },
     [db],
   );
@@ -275,6 +269,21 @@ const ActivityCorrelationChart = () => {
     [meaningful, excluded, expanded],
   );
 
+  const detailModal = (
+    <OverlayModal
+      visible={selected !== null}
+      onClose={() => setSelected(null)}
+      fullScreen
+    >
+      {selected && (
+        <ActivityInsightsDetail
+          activity={selected}
+          onClose={() => setSelected(null)}
+        />
+      )}
+    </OverlayModal>
+  );
+
   if (meaningful.length < MIN_MEANINGFUL_ITEMS) {
     return (
       <Card>
@@ -285,6 +294,7 @@ const ActivityCorrelationChart = () => {
             across more {perEntry ? 'entries' : 'days'} (at least 5 with and 5 without each activity).
           </Text>
         </View>
+        {detailModal}
       </Card>
     );
   }
@@ -302,6 +312,7 @@ const ActivityCorrelationChart = () => {
       negativeColor={negativeColor}
       carryover={carryover}
       onExclude={handleExclude}
+      onOpen={handleOpen}
     />
   );
 
@@ -413,6 +424,8 @@ const ActivityCorrelationChart = () => {
           )}
         </View>
       )}
+
+      {detailModal}
     </Card>
   );
 };
