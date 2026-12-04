@@ -3,6 +3,12 @@
 All notable changes to SoulSync are documented here. Versions follow
 [semver](https://semver.org/); each release ships an APK on GitHub Releases.
 
+## [2.21.1] - 2026-12-04
+
+### Fixed
+- **Restore now replaces your data, as its warning says.** Before, restoring a backup could overwrite entries you had made since, and left other entries behind. Now your entries, activities and groups become exactly the backup's. If anything goes wrong part way, nothing changes.
+- **The activity page stays open when you swipe to another period**, on Statistics and Insights, even when that period has no entries.
+
 ## [2.21.0] - 2026-12-04
 
 ### Added
