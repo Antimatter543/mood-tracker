@@ -3,6 +3,15 @@
 All notable changes to SoulSync are documented here. Versions follow
 [semver](https://semver.org/); each release ships an APK on GitHub Releases.
 
+## [2.20.0] - 2026-12-04
+
+### Added
+- **Read a whole note on the Timeline:** tap the three dots on an entry to see its full note.
+- **Good night:** Home says "Good night" from 10 PM to 5 AM, and the greeting changes at the same times as the Time of day chart.
+- **The entry form says what you're doing:** "New Entry" or "Editing" with the entry's date and time, and the button says Add or Save.
+
+Thanks to makusuko!
+
 ## [2.19.0] - 2026-12-03
 
 ### Added
