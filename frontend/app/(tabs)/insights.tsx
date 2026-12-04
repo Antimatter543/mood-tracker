@@ -42,6 +42,7 @@ import {
     buildMoodDrivers,
     type MoodDriversData,
 } from '@/components/visualisations/transforms/moodDrivers';
+import { useActivityPage } from '@/hooks/useActivityPage';
 import TopActivitiesCard from '@/components/visualisations/TopActivitiesCard';
 import MoodDriversCard from '@/components/visualisations/MoodDriversCard';
 import RecoveryAnalysisCard from '@/components/visualisations/RecoveryPatterns';
@@ -172,6 +173,19 @@ const EMPTY: Insights = {
 export { ScreenErrorBoundary as ErrorBoundary } from '@/components/ScreenErrorFallback';
 
 export default function InsightsScreen() {
+    // The activity page is hosted above InsightsContent's branches: swiping inside
+    // it can land on an empty period, which swaps the body for "No entries" and
+    // would unmount a page hosted below.
+    const { openActivity, activityPage } = useActivityPage();
+    return (
+        <>
+            <InsightsContent onOpenActivity={openActivity} />
+            {activityPage}
+        </>
+    );
+}
+
+function InsightsContent({ onOpenActivity }: { onOpenActivity: (activityId: number) => void }) {
     const colors = useThemeColors();
     const styles = useStyles(colors);
     const db = useSQLiteContext();
@@ -441,7 +455,7 @@ export default function InsightsScreen() {
                     </Card>
 
                     {/* Top activity correlations */}
-                    <TopActivitiesCard activities={d.topActivities} />
+                    <TopActivitiesCard activities={d.topActivities} onOpenActivity={onOpenActivity} />
 
                     {/* State-conditioned, forward-looking drivers */}
                     <MoodDriversCard data={d.drivers} />

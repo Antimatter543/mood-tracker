@@ -22,11 +22,7 @@ import {
   type ActivityCorrelationRawRow,
   type ActivityCorrelationResult,
 } from './transforms/activityCorrelation';
-import { OverlayModal } from '../OverlayModal';
-import ActivityInsightsDetail from '../ActivityInsightsDetail';
-import { getActivity } from '@/databases/activities';
 import { Feather } from '@expo/vector-icons';
-import { Activity } from '../types';
 
 const BAR_HEIGHT = 12;
 const MAX_MOOD = 10;
@@ -48,6 +44,7 @@ const CorrelationRow = ({
   negativeColor,
   carryover,
   onExclude,
+  onOpen,
 }: {
   item: ActivityCorrelationResult;
   colors: ThemeColors;
@@ -56,21 +53,15 @@ const CorrelationRow = ({
   negativeColor: string;
   carryover: boolean;
   onExclude: (name: string) => void;
+  onOpen: (activityId: number) => void;
 }) => {
   const deltaPositive = item.delta >= 0;
-  const db = useSQLiteContext();
-  const [selected, setSelected] = useState<Activity | null>(null);
 
-  const onSelectActivity = async (id: number) => {
-      const activity = await getActivity(db, id);
-      setSelected(activity);
-  };
-  
   return (
     <View style={styles.row}>
       <Pressable
           key={item.activity_id}
-          onPress={() => onSelectActivity(item.activity_id)}
+          onPress={() => onOpen(item.activity_id)}
           style={({ pressed }) => [
               pressed && styles.rowPressed,
           ]}
@@ -168,24 +159,13 @@ const CorrelationRow = ({
           ? `n ≈ ${Math.round(item.count_with)} with / ${Math.round(item.count_without)} without`
           : `n = ${item.count_with} with / ${item.count_without} without`}
       </Text>
-
-      <OverlayModal
-          visible={selected !== null}
-          onClose={() => setSelected(null)}
-          fullScreen
-      >
-          {selected && (
-              <ActivityInsightsDetail
-                  activity={selected}
-                  onClose={() => setSelected(null)}
-              />
-          )}
-      </OverlayModal>
     </View>
   );
 };
 
-const ActivityCorrelationChart = () => {
+/** `onOpenActivity` opens the activity's page. The screen owns that page (see
+ *  useActivityPage), so it outlives this card when the period changes. */
+const ActivityCorrelationChart = ({ onOpenActivity }: { onOpenActivity: (activityId: number) => void }) => {
   const colors = useThemeColors();
   const db = useSQLiteContext();
   const { periodLabel, periodWindow } = useTimeframe();
@@ -302,6 +282,7 @@ const ActivityCorrelationChart = () => {
       negativeColor={negativeColor}
       carryover={carryover}
       onExclude={handleExclude}
+      onOpen={onOpenActivity}
     />
   );
 
