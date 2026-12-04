@@ -45,6 +45,9 @@ import { formatEntryTime } from '../visualisations/transforms/latestEntry';
 
 const MAX_PHOTOS = 5;
 
+/** Default `onDateChange`: module-level so the effect that calls it stays stable. */
+const ignoreDateChange = (_date: Date) => {};
+
 // Breathing room between the top safe-area edge and the overlay's header row.
 const MODAL_TOP_GAP = 8;
 
@@ -202,7 +205,8 @@ type EntryFormProps = {
     initialData?: EntryFormData;
     onSubmit: (data: EntryFormData) => Promise<void>;
     onCancel: () => void;
-    onDateChange: (date: Date) => void;
+    /** The draft's date, on mount and on every change (the overlay title shows it). */
+    onDateChange?: (date: Date) => void;
     /**
      * Bottom safe-area inset of the window the form is drawn in (the overlay
      * passes it). Added to the scroll content's bottom padding so the last
@@ -404,7 +408,7 @@ const EntryFormOverlay: React.FC<{
         entryDate
             ? format(entryDate, 'numericShort') + ' '
                 + formatEntryTime(entryDate)
-            : ''
+            : '';
 
     return (
         <Animated.View
@@ -492,7 +496,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
     initialData,
     onSubmit,
     onCancel: _onCancel,
-    onDateChange = () => {},
+    onDateChange = ignoreDateChange,
     bottomInset = 0,
 }) => {
     const [currentStep, setCurrentStep] = useState(1);
@@ -646,10 +650,10 @@ export const EntryForm: React.FC<EntryFormProps> = ({
         }
     }, [keyboardHeight, currentStep, scrollToBottom]);
 
-    // Inform the container of the initial date
+    // Tell the container the draft's date, on mount and on every change.
     useEffect(() => {
         onDateChange(draft.date);
-    }, [draft.date]);
+    }, [draft.date, onDateChange]);
 
     return (
         <>
