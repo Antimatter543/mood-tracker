@@ -187,6 +187,36 @@ describe('EntryCard — recycled into another entry (FlashList re-uses the insta
     });
 });
 
+describe('EntryCard: full note behind "More actions" (#59)', () => {
+    const colors = THEME;
+    const LONG_NOTE = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of a long note`).join('\n');
+    const card = (id: number, notes = LONG_NOTE) => (
+        <EntryCard entry={baseEntry({ id, notes })} onEdit={noop} onDelete={noop} onToggleStar={noop} colors={colors} />
+    );
+    const noteLines = (view: any) => view.getByText(LONG_NOTE).props.numberOfLines;
+
+    it('clamps the note to 4 lines while the actions are closed', async () => {
+        const view = await render(card(1));
+        expect(noteLines(view)).toBe(4);
+    });
+
+    it('shows the whole note while the actions are open, and clamps it again on Cancel', async () => {
+        const view = await render(card(1));
+        await fireEvent.press(view.getByLabelText('More actions'));
+        expect(noteLines(view)).toBeUndefined();
+        await fireEvent.press(view.getByLabelText('Cancel'));
+        expect(noteLines(view)).toBe(4);
+    });
+
+    it('does not carry an expanded note over to a recycled entry', async () => {
+        const view = await render(card(1));
+        await fireEvent.press(view.getByLabelText('More actions'));
+        expect(noteLines(view)).toBeUndefined();
+        await view.rerender(card(2));
+        expect(noteLines(view)).toBe(4);
+    });
+});
+
 describe('EntryCard — star toggle', () => {
     const colors = THEME;
 
