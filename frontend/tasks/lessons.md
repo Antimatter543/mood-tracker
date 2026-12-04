@@ -1,5 +1,23 @@
 # SoulSync — Project Lessons
 
+## 2026-12-04: Restore merged into the phone's data while its dialog said it replaced it
+
+`applyBackupData` upserted entries by the backup's ids (`INSERT OR REPLACE`), matched groups and activities by
+name, and left every other row alone. So restoring a 120-entry backup over 300 entries left 300, and an entry
+logged on a new phone was silently overwritten by an unrelated backup entry with the same id. The mock-DB
+tests could not see it: they asserted the SQL that ran, and one even pinned "never delete" as the contract.
+
+- **Restore now replaces** (`replaceWithBackup`): delete entry_activities, entry_media, entries (binned too),
+  activities and activity_groups, then insert the backup's rows WITH their ids, all in one
+  `withWriteTransaction`. Settings: backup keys win, absent keys are kept. health_metrics is kept. Photo files
+  only the old rows used are unlinked after COMMIT, and only under MEDIA_DIR. The Daylio path
+  (`appendEntries`, `appendBackup`) still adds and never deletes.
+- **Prove a data operation's outcome on the real engine, not its SQL on a mock.** The proof is
+  `__tests__/backupRestoreReplace.integration.test.ts`: it snapshots every table, asserts the whole state
+  equals the backup, and that a failure part-way leaves the old snapshot exactly.
+- **Once a step deletes, every later insert must be strict.** Inside the replace, a failing insert throws so
+  the rollback restores the old data; the old per-row try/catch would have committed a half-restored database.
+
 ## 2026-11-06: What made golden screenshots differ between two CI recordings of one build
 
 Measured by diffing record runs per image with `scripts/golden-diff.mjs --no-fail`. The first pair differed on 5
@@ -1182,7 +1200,7 @@ A live on-screen `kb:<height>` debug readout (gated by a `DEBUG_KB` const) makes
 Settings → Import Data on ANY build. Generation is a pure exported `generateDemoData({today,days,seed})`
 (mulberry32 PRNG → reproducible); CLI is a thin wrapper. Round-trip test feeds the output through the
 REAL `importDatabaseData` over a mock DB. Key schema facts: importer requires `{version, data}`; entries
-upsert via `INSERT OR REPLACE INTO entries (id,mood,notes,date)`; activities reference comma-joined
+go in with their own ids (`INSERT INTO entries (id, ...)`; a restore REPLACES the data since 2026-12-04); activities reference comma-joined
 `activity_ids` mapped to seeded rows by `(name, group_id)` — so include the default activities/groups
 (mirrored from `components/seedData.ts`, AUTOINCREMENT ids 1..N in group order). Dates pinned to LOCAL
 NOON so the local-day key (`localDateString`) is timezone-robust. Photos OMITTED (export carries

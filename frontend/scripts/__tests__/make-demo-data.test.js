@@ -193,9 +193,9 @@ describe('generateDemoData — round-trips through the real importer', () => {
     const { result, db } = await runImport(payload);
     expect(result.success).toBe(true);
 
-    // The importer upserts entries via INSERT OR REPLACE INTO entries (...).
+    // A restore inserts each entry with its own id: INSERT INTO entries (id, ...).
     const entryInserts = db.runAsync.mock.calls.filter((call) =>
-      /INSERT OR REPLACE INTO entries/i.test(String(call[0]))
+      /INSERT INTO entries \(id,/i.test(String(call[0]))
     );
     expect(entryInserts).toHaveLength(payload.data.entries.length);
 
@@ -210,7 +210,7 @@ describe('generateDemoData — round-trips through the real importer', () => {
     }
   });
 
-  it('links activity references for entries that have them (no blanket entry wipe)', async () => {
+  it('links activity references for entries that have them, replacing what was there', async () => {
     const payload = generateDemoData({ today: '2026-06-13', days: 35, seed: 1 });
     const { db } = await runImport(payload);
 
@@ -224,11 +224,11 @@ describe('generateDemoData — round-trips through the real importer', () => {
     );
     expect(linkInserts).toHaveLength(totalRefs);
 
-    // And it must NOT issue a destructive whole-table delete.
+    // Loading demo data is a Restore, and a Restore replaces the data.
     const blanketDeletes = db.runAsync.mock.calls.filter((call) => {
       const sql = String(call[0]).trim().toUpperCase();
       return sql === 'DELETE FROM ENTRIES' || sql === 'DELETE FROM ENTRY_ACTIVITIES';
     });
-    expect(blanketDeletes).toHaveLength(0);
+    expect(blanketDeletes).toHaveLength(2);
   });
 });
