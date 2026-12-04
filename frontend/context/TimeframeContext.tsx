@@ -142,7 +142,11 @@ interface TimeframeContextType {
   timeframeDescription: string;
 }
 
-const DEFAULT_TIMEFRAME: Timeframe = 'month';
+// All Time, because the period is shared app-wide: Insights, the activity page
+// and the explorer showed all of a user's data before the period existed, and
+// someone who stopped logging for a few weeks should open them to their own
+// history, not to "No entries for <last month>". Picking a length narrows it.
+const DEFAULT_TIMEFRAME: Timeframe = 'alltime';
 
 const TimeframeContext = createContext<TimeframeContextType>({
   timeframe: DEFAULT_TIMEFRAME,
@@ -162,7 +166,7 @@ const TimeframeContext = createContext<TimeframeContextType>({
   customRange: null,
   isCustom: false,
   setCustomRange: () => {},
-  windowDayCount: PERIOD_LENGTH_DAYS.month,
+  windowDayCount: PERIOD_LENGTH_DAYS.year, // alltime's in-flight fallback, as in the provider
   isCurrentPeriod: true,
   timeframeCondition: getTimeframeCondition(DEFAULT_TIMEFRAME),
   timeframeDescription: getTimeframeDescription(DEFAULT_TIMEFRAME),

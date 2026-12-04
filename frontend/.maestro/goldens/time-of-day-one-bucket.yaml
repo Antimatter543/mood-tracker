@@ -13,6 +13,9 @@ appId: com.raeduslabs.soulsyncapp
     file: subflows/settle.yaml
 - tapOn:
     id: tab-stats
+# Statistics opens on All Time (PR #44), which has no previous period: pick
+# Month first, then step back to the previous month.
+- tapOn: "Month"
 - tapOn:
     id: period-nav-back
 # A crop is only stable for an element that fits on screen with nothing over it.

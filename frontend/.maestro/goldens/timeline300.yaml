@@ -17,6 +17,9 @@ appId: com.raeduslabs.soulsyncapp
 - takeScreenshot: timeline300-top
 - tapOn:
     id: tab-stats
+# Statistics opens on All Time (PR #44), which has no previous period: pick
+# Month first, then step back to the previous month.
+- tapOn: "Month"
 - tapOn:
     id: period-nav-back
 # The chart starts part way onto the first screen. Two scrolls put all of it between

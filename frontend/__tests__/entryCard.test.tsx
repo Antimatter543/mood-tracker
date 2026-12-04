@@ -97,7 +97,13 @@ describe('EntryCard — structure', () => {
         await view.rerender(card(true, false));
         const [out] = rail(view.toJSON());
         expect(styleOf(out).top).toBeGreaterThan(0); // starts at the node, runs down
+        // The rail box ends at the card, short of the cell's 12dp gap padding:
+        // each segment reaches half the gap past it, so the line between two
+        // entries is unbroken (it showed a 12dp break on every card, #59).
         expect(styleOf(out).bottom).toBe(-6);
+        await view.rerender(card(false, true));
+        const [incoming] = rail(view.toJSON());
+        expect(styleOf(incoming).top).toBe(-6); // meets the previous card's -6
     });
 
     it('the card body is the edit button, and hands the entry to onEdit', async () => {

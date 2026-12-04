@@ -38,6 +38,13 @@ const NODE_TOP = 10;
 const RAIL_LINE_WIDTH = 2;
 /** Vertical gap between two cards. Part of the CELL (see `cell`), not a margin. */
 const CARD_GAP = 12;
+/**
+ * How far each rail segment reaches past its cell's rail box. The rail box
+ * stops at the card's bottom, short of the cell's CARD_GAP padding, so with 0
+ * the line broke for CARD_GAP between two entries. Half the gap from each side
+ * closes it; the incoming segment's top end hides under the node.
+ */
+const RAIL_OVERLAP = CARD_GAP / 2;
 
 /** "9:05 AM" style — strip seconds off the locale time. */
 const formatTime = (iso: string): string => {
@@ -225,10 +232,10 @@ const EntryCardImpl: React.FC<EntryCardProps> = ({
         <View style={styles.cell} testID={`entry-${entry.id}`}>
             <View style={styles.rail}>
                 {!isFirstOfDay ? (
-                    <View style={[styles.railLine, { top: -6, height: nodeCentre }]} />
+                    <View style={[styles.railLine, { top: -RAIL_OVERLAP, height: nodeCentre }]} />
                 ) : null}
                 {!isLastOfDay ? (
-                    <View style={[styles.railLine, { top: nodeCentre, bottom: -6 }]} />
+                    <View style={[styles.railLine, { top: nodeCentre, bottom: -RAIL_OVERLAP }]} />
                 ) : null}
                 <View
                     testID="entry-mood-node"
