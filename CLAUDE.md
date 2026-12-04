@@ -83,7 +83,8 @@ removed from `release.sh` the same day — git history has it if ever needed.)
 
 **AUTOMATED (tag → Play, idempotent, local cron):** `frontend/scripts/publish-on-tag.sh` is the thin
 orchestrator that keeps Play in sync with GitHub WITHOUT a manual step. A laptop cron runs it every 30 min
-(`*/30 * * * *`, logs → `~/ops/runtime/soulsync-play.log`) and `release.sh` calls it as its final phase
+(`7,37 * * * *`, off :00/:30 where Play's track read 503s most, logs → `~/ops/runtime/soulsync-play.log`; a failed read
+is "retry next tick", never "empty track": `scripts/lib/play-track.sh`) and `release.sh` calls it as its final phase
 (skippable with `NO_PLAY=1`). It is safe to run on every tick: it does ONE read-only API call in steady
 state and exits 0. **The cron env now exports `GPLAY_SERVICE_ACCOUNT_JSON`** (the local admin SA key) — before
 2026-07-08 it lacked the interactive profile's creds, so every stage silently failed "no credentials found"

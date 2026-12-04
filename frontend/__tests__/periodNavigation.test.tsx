@@ -75,7 +75,7 @@ const Probe: React.FC = () => {
             <Text testID="probe-offset">{String(offset)}</Text>
             <Text testID="probe-window">{`${periodWindow.startDay}..${periodWindow.endDay}`}</Text>
             <Text testID="probe-sql">{`${periodWindow.start}|${periodWindow.end}`}</Text>
-            {(['week', 'year', 'alltime'] as Timeframe[]).map((tf) => (
+            {(['week', 'month', 'year', 'alltime'] as Timeframe[]).map((tf) => (
                 <Pressable key={tf} testID={`set-${tf}`} onPress={() => setTimeframe(tf)}>
                     <Text>{tf}</Text>
                 </Pressable>
@@ -98,6 +98,9 @@ const renderNav = async () => {
     await waitFor(() => expect(mockDb.getFirstAsync).toHaveBeenCalled());
     // Flush the setState from the resolved query.
     await act(async () => {});
+    // The app opens on All Time (TimeframeContext's default); these tests are
+    // about a bounded preset, so pick Month the way a user would.
+    await fireEvent.press(view.getByTestId('set-month'));
     return view;
 };
 
@@ -111,12 +114,38 @@ beforeEach(() => {
     earliestEntryIso = null;
 });
 
+describe('the default period', () => {
+    // The period is shared by Statistics, Insights, the activity page and the
+    // explorer. Opening on All Time keeps what Insights and the explorer showed
+    // before the period existed, and a lapsed user never lands on an empty
+    // "No entries for <last month>" screen.
+    it('opens on All Time, covering everything up to the end of today', async () => {
+        earliestEntryIso = '2024-01-01T00:00:00.000Z';
+        const view = await render(
+            <TimeframeProvider>
+                <PeriodNavigator />
+                <Probe />
+            </TimeframeProvider>,
+        );
+        await waitFor(() => expect(mockDb.getFirstAsync).toHaveBeenCalled());
+        await act(async () => {});
+
+        expect(view.getByTestId('period-nav-label-text')).toHaveTextContent('All time');
+        expect(view.queryByTestId('period-nav-back')).toBeNull();
+        expect(view.queryByTestId('period-nav-forward')).toBeNull();
+        // Lower bound is the epoch; upper bound is the end of today (Brisbane).
+        expect(view.getByTestId('probe-sql')).toHaveTextContent(
+            '1970-01-01T00:00:00.000Z|2026-08-29T13:59:59.999Z',
+        );
+    });
+});
+
 describe('PeriodNavigator — initial state', () => {
     it('shows the current period and cannot move forward from it', async () => {
         earliestEntryIso = '2024-01-01T00:00:00.000Z';
         const view = await renderNav();
 
-        // Default timeframe is 'month' (30 days ending today).
+        // renderNav picks 'month' (30 days ending today).
         expect(view.getByTestId('period-nav-label-text')).toHaveTextContent('Jul 31 – Aug 29');
         expect(view.getByTestId('probe-offset')).toHaveTextContent('0');
         expect(isDisabled(view.getByTestId('period-nav-forward'))).toBe(true);

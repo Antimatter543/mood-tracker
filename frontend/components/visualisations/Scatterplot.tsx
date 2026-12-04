@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useMemo } from 'react';
+import { useCallback, useState, useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Card } from '@/components/Card';
@@ -31,7 +31,7 @@ const MoodHistogram = () => {
             marginVertical: 20,
         },
         yAxisTitleContainer: {
-            width: 40,
+            width: 16,
             height: PLOT_HEIGHT,
             justifyContent: 'center',
         },
@@ -40,15 +40,16 @@ const MoodHistogram = () => {
             flexDirection: 'row',
         },
         yAxis: {
-            width: 40,
+            width: 30,
             height: PLOT_HEIGHT,
-            justifyContent: 'space-between',
             alignItems: 'flex-end',
             paddingRight: 8,
         },
         yAxisLabel: {
+            position: 'absolute',
             color: colors.textSecondary,
             fontSize: 12,
+            paddingRight: 8,
         },
         plotArea: {
             flex: 1,
@@ -87,18 +88,21 @@ const MoodHistogram = () => {
             fontSize: 10,
         },
         xAxisContainer: {
-            marginLeft: 80, // Match the left padding from y-axis labels
-            marginRight: 20,
-            height: 30, // Reduced from 50
+            height: 30,
+            marginLeft: 45,
+            marginBottom: 8,
         },
         xAxisLabels: {
-            height: 10,
-            position: 'relative',
+            flexDirection: 'row',
+            justifyContent: 'flex-end',
+            width: '100%',
         },
         xAxisLabel: {
+            flex: 1,
             color: colors.textSecondary,
             fontSize: 12,
-            transform: [{ translateX: -4 }], // Center the label on the tick
+            textAlign: 'center',
+            width: '100%',
         },
         axisTitle: {
             color: colors.textSecondary,
@@ -110,11 +114,11 @@ const MoodHistogram = () => {
             width: PLOT_HEIGHT,
             textAlign: 'center',
             position: 'absolute',
-            left: -PLOT_HEIGHT / 2 + 20,
+            left: -PLOT_HEIGHT / 2 + 10,
         },
         xAxisTitle: {
             textAlign: 'center',
-            marginTop: 8, // Reduced from 16
+            marginTop: 0,
         },
     }), [colors]);
 
@@ -134,7 +138,7 @@ const MoodHistogram = () => {
                 const newBuckets = bucketMoodHistogram(entries);
                 const max = newBuckets.length > 0 ? Math.max(...newBuckets) : 0;
                 setBuckets(newBuckets);
-                setMaxFrequency(max);
+                setMaxFrequency(Math.max(max, 5));
             } catch (error) {
                 console.error('Error fetching mood data:', error);
             }
@@ -143,16 +147,16 @@ const MoodHistogram = () => {
     // Focus-aware refetch (replaces useEffect([db, refreshCount, timeframe])).
     useDataRefresh(fetchMoodData, [db, periodWindow]);
 
-    const getBarHeight = (count: number) => {
-        if (maxFrequency === 0) return 0;
-        return (count / maxFrequency) * PLOT_HEIGHT;
-    };
+    const axisStep = maxFrequency <= 8 ? 1 : Math.ceil(maxFrequency / 4);
+    const axisTop = Math.ceil(maxFrequency / axisStep) * axisStep;
+    const tickCount = axisTop / axisStep + 1;
+    const yAxisLabels = Array.from({ length: tickCount }, (_, i) => axisTop - i * axisStep);
+    const tickTop = (index: number) => (index * PLOT_HEIGHT) / (tickCount - 1);
 
-    // Generate y-axis labels
-    const yAxisLabels = Array.from(
-        { length: 5 },
-        (_, i) => Math.round(maxFrequency * (4 - i) / 4)
-    );
+    const getBarHeight = (count: number) => {
+        if (axisTop === 0) return 0;
+        return (count / axisTop) * PLOT_HEIGHT;
+    };
 
     return (
         <Card>
@@ -173,7 +177,7 @@ const MoodHistogram = () => {
                     {/* Y-axis labels */}
                     <View style={styles.yAxis}>
                         {yAxisLabels.map((label, index) => (
-                            <Text key={index} style={styles.yAxisLabel}>
+                            <Text key={index} style={[styles.yAxisLabel, {top: tickTop(index) - 8,}]}>
                                 {label}
                             </Text>
                         ))}
@@ -188,7 +192,7 @@ const MoodHistogram = () => {
                                 style={[
                                     styles.gridLine,
                                     {
-                                        top: (index * PLOT_HEIGHT) / 4,
+                                        top: tickTop(index),
                                     }
                                 ]}
                             />
@@ -221,17 +225,14 @@ const MoodHistogram = () => {
                 {/* Tick marks and numbers */}
                 <View style={styles.xAxisLabels}>
                     {Array.from({ length: NUM_BUCKETS }, (_, i) => (
-                        <Text key={i} style={[
-                            styles.xAxisLabel,
-                            { position: 'absolute', left: `${(i * 100 + 50) / NUM_BUCKETS}%` }
-                        ]}>
+                        <Text key={i} style={styles.xAxisLabel}>
                             {i}
                         </Text>
                     ))}
                 </View>
 
                 {/* X-axis title */}
-                <Text style={[styles.axisTitle, styles.xAxisTitle]}>Mood Rating</Text>
+                <Text style={[styles.axisTitle, styles.xAxisTitle]}>Mood rating</Text>
             </View>
         </Card>
     );
