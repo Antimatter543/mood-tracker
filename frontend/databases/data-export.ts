@@ -9,7 +9,7 @@ import * as Sharing from 'expo-sharing';
 import { SQLiteDatabase } from 'expo-sqlite';
 
 import { GROUP_ORDER_BY } from '@/databases/groups';
-import { deriveMediaExt, writeBase64ToMediaDir } from '@/databases/mediaHelpers';
+import { deleteMediaFile, deriveMediaExt, isFileInMediaDir, writeBase64ToMediaDir } from '@/databases/mediaHelpers';
 import { withWriteLock, withWriteTransaction } from '@/databases/writeTransaction';
 import { Argon2UnavailableError } from '@/lib/argon2';
 import {
@@ -490,9 +490,9 @@ async function importDaylioFile(
 
 export interface ApplyBackupOptions {
   /**
-   * Insert every entry as NEW (fresh ids) and skip exact duplicates, instead
-   * of upserting by the backup's ids. For foreign imports (Daylio), whose ids
-   * would otherwise overwrite unrelated local entries.
+   * ADD every entry as NEW (fresh ids), skip exact duplicates and delete
+   * nothing, instead of replacing the data with the backup. For foreign
+   * imports (Daylio), which add to what is there.
    */
   appendEntries?: boolean;
   /**
@@ -524,8 +524,17 @@ const duplicateParams = (entry: any) => [entry.date, entry.mood, entry.notes ?? 
 
 /**
  * Write a parsed, validated v1-v3 backup object into the database: photos to
- * the media dir first, then one write transaction. Shared by the SoulSync
- * restore (upsert by id) and foreign imports (`appendEntries`).
+ * the media dir first, then ONE write transaction. Two modes:
+ *
+ * - **Restore** (default, a SoulSync backup): the backup REPLACES the data,
+ *   as the Restore dialog says. `replaceWithBackup` lists what that covers.
+ * - **Append** (`appendEntries`, foreign imports such as Daylio): entries are
+ *   ADDED with fresh ids, duplicates skipped, nothing deleted.
+ *
+ * Atomic either way: every row is written inside `withWriteTransaction`, so a
+ * failure part-way (a bad row, an FK error) rolls back to the old data, and
+ * the photo files this call wrote are deleted again. Files that only the OLD
+ * data used are deleted after COMMIT, never before.
  */
 export async function applyBackupData(
   importData: any,
@@ -534,6 +543,10 @@ export async function applyBackupData(
   const result: ApplyBackupResult = { importedEntries: 0, skippedDuplicates: 0, unreadablePhotos: 0 };
   // Backup-side ids of entries skipped as duplicates (append mode only).
   const skippedEntryIds = new Set<number>();
+
+  // A restore deletes what is there first, so a file without the three lists
+  // would leave the user with nothing. Refuse it before anything is written.
+  if (!appendEntries) assertCompleteBackup(importData);
 
   const importEntries = importData.data.entries;
 
@@ -561,7 +574,7 @@ export async function applyBackupData(
   // corrupt image never aborts the import. Legacy (v1/v2) photos carry no
   // bytes, produce nothing here, and fall through to the path-reference
   // insert (best-effort, unchanged).
-  const restoredPhotosByEntryId: Record<number, { newPath: string; media_type: string }[]> = {};
+  const restoredPhotosByEntryId: RestoredPhotos = {};
   const writtenPaths: string[] = [];
   const bytesOf = async (photo: any): Promise<EmbeddedPhoto | null> => {
     if (typeof photo.data_base64 === 'string' && photo.data_base64.length > 0) {
@@ -595,251 +608,15 @@ export async function applyBackupData(
     }
   }
 
-  // Import the data into the database in a real write transaction on the
-  // write connection: EVERY statement below — the existing-groups/activities
-  // reads AND the writes — runs on `txn`, so the whole multi-table import is
-  // atomic and its FK-ordered inserts are enforced (the write connection has
-  // foreign_keys = ON). See databases/writeTransaction.ts.
+  // Every statement below runs on `txn` (the write connection, foreign_keys
+  // ON), so the whole multi-table write is atomic and FK-checked. See
+  // databases/writeTransaction.ts.
+  let filesNoLongerUsed: string[] = [];
   await withWriteTransaction(async (txn) => {
-    // Step 1: Import activity groups first (needed for foreign key constraints)
-    if (importData.data.activityGroups && Array.isArray(importData.data.activityGroups)) {
-      // Keep track of original group IDs to handle activities correctly
-      const groupIdMapping = new Map<number, number>();
-      
-      // First, get existing groups to avoid duplicates
-      const existingGroups = await txn.getAllAsync<{ id: number, name: string }>(
-        'SELECT id, name FROM activity_groups'
-      );
-      const existingGroupNames = existingGroups.map(g => g.name.toLowerCase());
-
-      // Imported groups are APPENDED after whatever this device already has,
-      // preserving the BACKUP's own order. Without an explicit sort_order
-      // they would all land on the column default (0) and a restored backup
-      // would silently lose the group order the user arranged (migration 13).
-      // `sort_order` is absent from v1/v2 backups (they predate the column),
-      // so the array order is the fallback — which is exactly the order
-      // those older exports were written in (`SELECT * ... ORDER BY rowid`).
-      const maxOrderRow = await txn.getFirstAsync<{ maxOrder: number }>(
-        'SELECT COALESCE(MAX(sort_order), 0) as maxOrder FROM activity_groups'
-      );
-      let nextGroupSortOrder = (maxOrderRow?.maxOrder || 0) + 1;
-
-      // Clear existing groups only if we have new ones and user confirms
-      const shouldReplaceGroups = importData.data.activityGroups.length > 0;
-
-      if (shouldReplaceGroups) {
-        // Insert new groups
-        for (const group of importData.data.activityGroups) {
-          // Skip if group already exists
-          if (existingGroupNames.includes(group.name.toLowerCase())) {
-            const existingGroup = existingGroups.find(g => 
-              g.name.toLowerCase() === group.name.toLowerCase()
-            );
-            if (existingGroup) {
-              groupIdMapping.set(group.id, existingGroup.id);
-            }
-            continue;
-          }
-          
-          // Insert the new group, appended to the end of the display order.
-          const result = await txn.runAsync(
-            'INSERT INTO activity_groups (name, sort_order) VALUES (?, ?)',
-            [group.name, nextGroupSortOrder]
-          );
-          nextGroupSortOrder += 1;
-
-          // Map old ID to new ID
-          groupIdMapping.set(group.id, Number(result.lastInsertRowId));
-        }
-      }
-      
-      // Step 2: Import activities
-      if (importData.data.activities && Array.isArray(importData.data.activities)) {
-        // Get existing activities to avoid duplicates
-        const existingActivities = await txn.getAllAsync<{ id: number, name: string, group_id: number }>(
-          'SELECT id, name, group_id FROM activities'
-        );
-        
-        // Keep track of activity ID mapping for linking entries
-        const activityIdMapping = new Map<number, number>();
-        
-        for (const activity of importData.data.activities) {
-          // Map to new group ID if available
-          const mappedGroupId = groupIdMapping.get(activity.group_id) || activity.group_id;
-          
-          // Check if this activity already exists in the same group
-          const existingActivity = existingActivities.find(a => 
-            a.name.toLowerCase() === activity.name.toLowerCase() && 
-            a.group_id === mappedGroupId
-          );
-          
-          if (existingActivity) {
-            // If it exists, just map the old ID to the existing one
-            activityIdMapping.set(activity.id, existingActivity.id);
-            continue;
-          }
-          
-          // Insert new activity with the mapped group ID
-          try {
-            // Set default values for new fields if not present in import
-            const iconFamily = activity.icon_family || 'Feather';
-            const iconName = activity.icon_name || 'circle';
-            const position = activity.position || 0;
-            
-            const result = await txn.runAsync(
-              `INSERT INTO activities (name, group_id, icon_family, icon_name, position) 
-               VALUES (?, ?, ?, ?, ?)`,
-              [activity.name, mappedGroupId, iconFamily, iconName, position]
-            );
-            
-            // Map old ID to new ID
-            activityIdMapping.set(activity.id, Number(result.lastInsertRowId));
-          } catch (error) {
-            console.warn(`Skipping activity import for ${activity.name}: ${error}`);
-          }
-        }
-        
-        // Step 3: Import entries
-        if (importData.data.entries && Array.isArray(importData.data.entries)) {
-          let maxEntryId = 0;
-
-          for (const entry of importData.data.entries) {
-            // Upsert entry (merge, don't destroy). `starred_at` may be
-            // absent on a legacy (pre-starring) backup — `?? null` covers
-            // both `undefined` and `null` alike, so an old backup imports
-            // its entries as not-starred rather than throwing.
-            //
-            // `deleted_at` is deliberately NOT in the column list: exports
-            // never contain binned entries, so everything arriving here is
-            // live, and omitting the column lets it take its NULL default.
-            // (If the local DB happened to hold a binned entry at this id,
-            // OR REPLACE resurrects it as live — the right call: the backup
-            // is the user's explicit statement of what should exist.)
-            let entryId: number;
-            if (appendEntries) {
-              // APPEND (foreign imports such as Daylio): the backup's ids
-              // mean nothing here, so never write them. An entry identical
-              // to a live one (same instant, mood and note) is skipped, so
-              // re-importing a newer export only adds what is new.
-              const duplicate =
-                existingEntryIds.has(entry.id) ||
-                (await txn.getFirstAsync<{ id: number }>(FIND_DUPLICATE_ENTRY_SQL, duplicateParams(entry)));
-              if (duplicate) {
-                result.skippedDuplicates += 1;
-                skippedEntryIds.add(entry.id);
-                continue;
-              }
-              const inserted = await txn.runAsync(
-                'INSERT INTO entries (mood, notes, date, starred_at) VALUES (?, ?, ?, ?)',
-                [entry.mood, entry.notes ?? null, entry.date, entry.starred_at ?? null]
-              );
-              entryId = Number(inserted.lastInsertRowId);
-            } else {
-              await txn.runAsync(
-                'INSERT OR REPLACE INTO entries (id, mood, notes, date, starred_at) VALUES (?, ?, ?, ?, ?)',
-                [entry.id, entry.mood, entry.notes, entry.date, entry.starred_at ?? null]
-              );
-              entryId = entry.id;
-              maxEntryId = Math.max(maxEntryId, entry.id);
-
-              // Clear only this entry's activity links before re-inserting
-              await txn.runAsync('DELETE FROM entry_activities WHERE entry_id = ?', [entryId]);
-            }
-            result.importedEntries += 1;
-
-            // Insert activity relationships if they exist
-            if (entry.activity_ids) {
-              const activityIds = entry.activity_ids.split(',');
-              for (const activityIdStr of activityIds) {
-                if (!activityIdStr) continue;
-
-                const oldActivityId = parseInt(activityIdStr);
-                // Get the new mapped activity ID. In append mode an
-                // unmapped id is dropped: falling back to the raw id would
-                // link whatever local activity happens to have that id.
-                const mappedActivityId = activityIdMapping.get(oldActivityId);
-                if (appendEntries && mappedActivityId === undefined) continue;
-                const newActivityId = mappedActivityId || oldActivityId;
-
-                try {
-                  await txn.runAsync(
-                    'INSERT INTO entry_activities (entry_id, activity_id) VALUES (?, ?)',
-                    [entryId, newActivityId]
-                  );
-                } catch (error) {
-                  console.warn(`Skipping activity relationship: ${error}`);
-                  // Continue even if one link fails
-                }
-              }
-            }
-
-            // Photos. Clear this entry's media first so a re-import is
-            // idempotent (no accumulating duplicate rows).
-            //   - v3: insert rows pointing at the NEW local paths we wrote
-            //     above (the bytes already live in this app's media dir).
-            //   - v1/v2: insert the file-path REFERENCES as before. On a new
-            //     device those files won't exist (broken thumbnails) — the
-            //     same best-effort behaviour as prior versions, unchanged.
-            // A v3 photo whose pre-write failed has `data_base64` but no
-            // restored path, so it is skipped in BOTH branches (no dead ref).
-            if (entry.photos && Array.isArray(entry.photos)) {
-              if (!appendEntries) {
-                await txn.runAsync('DELETE FROM entry_media WHERE entry_id = ?', [entryId]);
-              }
-              const restored = restoredPhotosByEntryId[entry.id];
-              if (restored && restored.length > 0) {
-                for (const media of restored) {
-                  try {
-                    await txn.runAsync(
-                      `INSERT INTO entry_media (entry_id, file_path, media_type) VALUES (?, ?, ?)`,
-                      [entryId, media.newPath, media.media_type]
-                    );
-                  } catch (error) {
-                    console.warn(`Skipping photo import: ${error}`);
-                  }
-                }
-              } else {
-                for (const photo of entry.photos) {
-                  // Skip embedded-byte photos here — those are handled via
-                  // `restored` above (or were dropped on a write failure).
-                  if (!photo || !photo.file_path || typeof photo.data_base64 === 'string') continue;
-                  try {
-                    await txn.runAsync(
-                      `INSERT INTO entry_media (entry_id, file_path, media_type) VALUES (?, ?, ?)`,
-                      [entryId, photo.file_path, photo.media_type ?? 'image']
-                    );
-                  } catch (error) {
-                    console.warn(`Skipping photo import: ${error}`);
-                  }
-                }
-              }
-            }
-          }
-          
-          // Reset the autoincrement counter (restores only: appended rows
-          // got their ids from the counter itself).
-          if (!appendEntries) {
-            await txn.runAsync(
-              'UPDATE sqlite_sequence SET seq = ? WHERE name = ?',
-              [maxEntryId, 'entries']
-            );
-          }
-        }
-      }
-    }
-    
-    // Step 4: Import user settings
-    if (importData.data.settings && Array.isArray(importData.data.settings)) {
-      for (const setting of importData.data.settings) {
-        try {
-          await txn.runAsync(
-            'INSERT OR REPLACE INTO user_settings (key, value) VALUES (?, ?)',
-            [setting.key, setting.value]
-          );
-        } catch (error) {
-          console.warn(`Skipping setting import for ${setting.key}: ${error}`);
-        }
-      }
+    if (appendEntries) {
+      await appendBackup(txn, importData, { restoredPhotosByEntryId, existingEntryIds, skippedEntryIds, result });
+    } else {
+      filesNoLongerUsed = await replaceWithBackup(txn, importData, { restoredPhotosByEntryId, result });
     }
   }).catch(async (error) => {
     // Rolled back, so no row points at the photos written above: delete them
@@ -850,6 +627,11 @@ export async function applyBackupData(
     throw error;
   });
 
+  // Committed: the replaced data's photo files are now unreferenced.
+  for (const path of filesNoLongerUsed) {
+    await deleteMediaFile(path);
+  }
+
   // Photos were written before the transaction; drop the ones that belonged
   // to entries skipped as duplicates within the file so they don't linger.
   for (const id of skippedEntryIds) {
@@ -858,4 +640,360 @@ export async function applyBackupData(
     }
   }
   return result;
+}
+
+/** Photos written to the media dir before the transaction, by backup entry id. */
+type RestoredPhotos = Record<number, { newPath: string; media_type: string }[]>;
+
+/** Thrown before anything is written: restoring this file would only delete. */
+function assertCompleteBackup(importData: any): void {
+  const data = importData?.data;
+  const missing = (['entries', 'activities', 'activityGroups'] as const).filter((key) => !Array.isArray(data?.[key]));
+  if (missing.length > 0) {
+    throw new Error(`This backup is missing its ${missing.join(', ')}. Nothing was changed.`);
+  }
+}
+
+/** The backup's own id when it is a usable rowid; otherwise SQLite assigns one. */
+const backupId = (id: unknown): number | null => (Number.isInteger(id) ? (id as number) : null);
+
+/** Every photo path the entry_media table references right now. */
+async function mediaPaths(txn: SQLiteDatabase): Promise<Set<string>> {
+  const rows = await txn.getAllAsync<{ file_path: string }>('SELECT file_path FROM entry_media');
+  return new Set(rows.map((r) => r.file_path));
+}
+
+/**
+ * RESTORE: make the user's data exactly the backup's. Runs inside the caller's
+ * write transaction. Returns the photo files only the old data used, for the
+ * caller to delete after COMMIT.
+ *
+ * Every table in the schema, and what a restore does to it:
+ *   - entries, entry_activities, entry_media, activities, activity_groups:
+ *     REPLACED. All rows are deleted (binned entries too: the bin is part of
+ *     "your current data", and a binned id can collide with a backup id), then
+ *     the backup's rows are inserted WITH THEIR IDS, so links and the display
+ *     order come back exactly.
+ *   - user_settings: the backup's keys REPLACE the local values; keys the
+ *     backup does not have are KEPT. Older backups predate newer keys
+ *     (reminders, date_format, Health Connect), and those keys follow this
+ *     phone's state (OS permissions, scheduled reminders), which a restore
+ *     does not touch.
+ *   - health_metrics: KEPT. Not in a backup; it is this phone's copy of
+ *     Health Connect, matched to entries by day, with no foreign key.
+ *   - sqlite_sequence: DERIVED. Explicit ids raise it as needed and it is
+ *     never lowered, so a new entry never reuses an id this phone handed out.
+ *
+ * Strict where the old data is at stake: a group, activity or entry that will
+ * not insert throws, and the transaction rolls back to the old data. Lenient
+ * only where nothing is lost: a link to an activity the backup does not list
+ * (cannot happen in an exported file) and a malformed setting are skipped.
+ */
+async function replaceWithBackup(
+  txn: SQLiteDatabase,
+  importData: any,
+  { restoredPhotosByEntryId, result }: { restoredPhotosByEntryId: RestoredPhotos; result: ApplyBackupResult }
+): Promise<string[]> {
+  const { activityGroups, activities, entries } = importData.data;
+  const pathsBefore = await mediaPaths(txn);
+
+  // Children first, so this does not depend on the connection's FK cascade.
+  await txn.runAsync('DELETE FROM entry_activities');
+  await txn.runAsync('DELETE FROM entry_media');
+  await txn.runAsync('DELETE FROM entries');
+  await txn.runAsync('DELETE FROM activities');
+  await txn.runAsync('DELETE FROM activity_groups');
+
+  // Groups. A v3 backup carries sort_order; v1/v2 predate the column, and
+  // their array order is the order they were displayed in, so 1..N.
+  const keepSortOrder = activityGroups.every((g: any) => Number.isInteger(g?.sort_order));
+  const groupIds = new Map<unknown, number>();
+  for (const [index, group] of activityGroups.entries()) {
+    const inserted = await txn.runAsync('INSERT INTO activity_groups (id, name, sort_order) VALUES (?, ?, ?)', [
+      backupId(group.id),
+      group.name,
+      keepSortOrder ? group.sort_order : index + 1,
+    ]);
+    groupIds.set(group.id, Number(inserted.lastInsertRowId));
+  }
+
+  // Activities, with the same defaults as ever for columns older backups lack.
+  const activityIds = new Map<number, number>();
+  for (const activity of activities) {
+    const groupId = groupIds.get(activity.group_id);
+    if (groupId === undefined) {
+      throw new Error(`The activity "${activity.name}" belongs to a group that is not in this backup. Nothing was changed.`);
+    }
+    const inserted = await txn.runAsync(
+      `INSERT INTO activities (id, name, group_id, icon_family, icon_name, position)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        backupId(activity.id),
+        activity.name,
+        groupId,
+        activity.icon_family || 'Feather',
+        activity.icon_name || 'circle',
+        activity.position || 0,
+      ]
+    );
+    activityIds.set(Number(activity.id), Number(inserted.lastInsertRowId));
+  }
+
+  // Entries, then each one's links and photos. Exports never contain binned
+  // entries, so deleted_at takes its NULL default. `starred_at` is absent from
+  // pre-starring backups: `?? null`.
+  for (const entry of entries) {
+    const inserted = await txn.runAsync(
+      'INSERT INTO entries (id, mood, notes, date, starred_at) VALUES (?, ?, ?, ?, ?)',
+      [backupId(entry.id), entry.mood, entry.notes ?? null, entry.date, entry.starred_at ?? null]
+    );
+    const entryId = Number(inserted.lastInsertRowId);
+    result.importedEntries += 1;
+
+    for (const idText of typeof entry.activity_ids === 'string' ? entry.activity_ids.split(',') : []) {
+      if (!idText) continue;
+      const activityId = activityIds.get(parseInt(idText, 10));
+      if (activityId === undefined) {
+        console.warn(`Skipping a link to activity ${idText}, which this backup does not list`);
+        continue;
+      }
+      await txn.runAsync('INSERT INTO entry_activities (entry_id, activity_id) VALUES (?, ?)', [entryId, activityId]);
+    }
+
+    // v3: rows for the files written before the transaction. v1/v2: the
+    // file-path references as stored (on another phone those files do not
+    // exist: best-effort, as always). A v3 photo whose write failed has
+    // `data_base64` but no restored path, so it is left out of both.
+    const restored = restoredPhotosByEntryId[entry.id] ?? [];
+    const legacy = (Array.isArray(entry.photos) ? entry.photos : []).filter(
+      (photo: any) => photo && photo.file_path && typeof photo.data_base64 !== 'string'
+    );
+    const rows: [string, string][] =
+      restored.length > 0
+        ? restored.map((m) => [m.newPath, m.media_type])
+        : legacy.map((p: any) => [p.file_path, p.media_type ?? 'image']);
+    for (const [filePath, mediaType] of rows) {
+      await txn.runAsync('INSERT INTO entry_media (entry_id, file_path, media_type) VALUES (?, ?, ?)', [
+        entryId,
+        filePath,
+        mediaType,
+      ]);
+    }
+  }
+
+  await restoreSettings(txn, importData.data.settings);
+
+  // Old photo files no restored row uses. Only inside our own media dir: a
+  // path elsewhere (an old v1/v2 reference) is not a file this app made.
+  const pathsAfter = await mediaPaths(txn);
+  return [...pathsBefore].filter((path) => !pathsAfter.has(path) && isFileInMediaDir(path));
+}
+
+/** The backup's settings over the local ones. A malformed row is skipped. */
+async function restoreSettings(txn: SQLiteDatabase, settings: unknown): Promise<void> {
+  if (!Array.isArray(settings)) return;
+  for (const setting of settings) {
+    try {
+      await txn.runAsync('INSERT OR REPLACE INTO user_settings (key, value) VALUES (?, ?)', [setting.key, setting.value]);
+    } catch (error) {
+      console.warn(`Skipping setting import for ${setting?.key}: ${error}`);
+    }
+  }
+}
+
+/**
+ * APPEND (foreign imports such as Daylio), unchanged from before the restore
+ * fix: groups and activities are matched by name and added when new; entries
+ * are inserted with fresh ids (the backup's ids mean nothing here), an entry
+ * identical to a live one is skipped, and nothing is ever deleted.
+ */
+async function appendBackup(
+  txn: SQLiteDatabase,
+  importData: any,
+  {
+    restoredPhotosByEntryId,
+    existingEntryIds,
+    skippedEntryIds,
+    result,
+  }: {
+    restoredPhotosByEntryId: RestoredPhotos;
+    existingEntryIds: Set<number>;
+    skippedEntryIds: Set<number>;
+    result: ApplyBackupResult;
+  }
+): Promise<void> {
+  // Step 1: Import activity groups first (needed for foreign key constraints)
+  if (importData.data.activityGroups && Array.isArray(importData.data.activityGroups)) {
+    // Keep track of original group IDs to handle activities correctly
+    const groupIdMapping = new Map<number, number>();
+
+    // First, get existing groups to avoid duplicates
+    const existingGroups = await txn.getAllAsync<{ id: number, name: string }>(
+      'SELECT id, name FROM activity_groups'
+    );
+    const existingGroupNames = existingGroups.map(g => g.name.toLowerCase());
+
+    // Imported groups are APPENDED after whatever this device already has,
+    // preserving the import's own order, with an explicit sort_order (never
+    // the column default 0, which would reshuffle the user's groups;
+    // migration 13).
+    const maxOrderRow = await txn.getFirstAsync<{ maxOrder: number }>(
+      'SELECT COALESCE(MAX(sort_order), 0) as maxOrder FROM activity_groups'
+    );
+    let nextGroupSortOrder = (maxOrderRow?.maxOrder || 0) + 1;
+
+    for (const group of importData.data.activityGroups) {
+      // Skip if group already exists
+      if (existingGroupNames.includes(group.name.toLowerCase())) {
+        const existingGroup = existingGroups.find(g =>
+          g.name.toLowerCase() === group.name.toLowerCase()
+        );
+        if (existingGroup) {
+          groupIdMapping.set(group.id, existingGroup.id);
+        }
+        continue;
+      }
+
+      // Insert the new group, appended to the end of the display order.
+      const inserted = await txn.runAsync(
+        'INSERT INTO activity_groups (name, sort_order) VALUES (?, ?)',
+        [group.name, nextGroupSortOrder]
+      );
+      nextGroupSortOrder += 1;
+
+      // Map old ID to new ID
+      groupIdMapping.set(group.id, Number(inserted.lastInsertRowId));
+    }
+
+    // Step 2: Import activities
+    if (importData.data.activities && Array.isArray(importData.data.activities)) {
+      // Get existing activities to avoid duplicates
+      const existingActivities = await txn.getAllAsync<{ id: number, name: string, group_id: number }>(
+        'SELECT id, name, group_id FROM activities'
+      );
+
+      // Keep track of activity ID mapping for linking entries
+      const activityIdMapping = new Map<number, number>();
+
+      for (const activity of importData.data.activities) {
+        // Map to new group ID if available
+        const mappedGroupId = groupIdMapping.get(activity.group_id) || activity.group_id;
+
+        // Check if this activity already exists in the same group
+        const existingActivity = existingActivities.find(a =>
+          a.name.toLowerCase() === activity.name.toLowerCase() &&
+          a.group_id === mappedGroupId
+        );
+
+        if (existingActivity) {
+          // If it exists, just map the old ID to the existing one
+          activityIdMapping.set(activity.id, existingActivity.id);
+          continue;
+        }
+
+        // Insert new activity with the mapped group ID
+        try {
+          // Set default values for new fields if not present in import
+          const iconFamily = activity.icon_family || 'Feather';
+          const iconName = activity.icon_name || 'circle';
+          const position = activity.position || 0;
+
+          const inserted = await txn.runAsync(
+            `INSERT INTO activities (name, group_id, icon_family, icon_name, position)
+             VALUES (?, ?, ?, ?, ?)`,
+            [activity.name, mappedGroupId, iconFamily, iconName, position]
+          );
+
+          // Map old ID to new ID
+          activityIdMapping.set(activity.id, Number(inserted.lastInsertRowId));
+        } catch (error) {
+          console.warn(`Skipping activity import for ${activity.name}: ${error}`);
+        }
+      }
+
+      // Step 3: Import entries
+      if (importData.data.entries && Array.isArray(importData.data.entries)) {
+        for (const entry of importData.data.entries) {
+          // The import's ids mean nothing here, so never write them. An entry
+          // identical to a live one (same instant, mood and note) is skipped,
+          // so re-importing a newer export only adds what is new.
+          // `starred_at` may be absent on a legacy backup: `?? null`.
+          const duplicate =
+            existingEntryIds.has(entry.id) ||
+            (await txn.getFirstAsync<{ id: number }>(FIND_DUPLICATE_ENTRY_SQL, duplicateParams(entry)));
+          if (duplicate) {
+            result.skippedDuplicates += 1;
+            skippedEntryIds.add(entry.id);
+            continue;
+          }
+          const inserted = await txn.runAsync(
+            'INSERT INTO entries (mood, notes, date, starred_at) VALUES (?, ?, ?, ?)',
+            [entry.mood, entry.notes ?? null, entry.date, entry.starred_at ?? null]
+          );
+          const entryId = Number(inserted.lastInsertRowId);
+          result.importedEntries += 1;
+
+          // Insert activity relationships if they exist. An unmapped id is
+          // dropped: falling back to the raw id would link whatever local
+          // activity happens to have that id.
+          if (entry.activity_ids) {
+            const activityIds = entry.activity_ids.split(',');
+            for (const activityIdStr of activityIds) {
+              if (!activityIdStr) continue;
+
+              const mappedActivityId = activityIdMapping.get(parseInt(activityIdStr));
+              if (mappedActivityId === undefined) continue;
+
+              try {
+                await txn.runAsync(
+                  'INSERT INTO entry_activities (entry_id, activity_id) VALUES (?, ?)',
+                  [entryId, mappedActivityId]
+                );
+              } catch (error) {
+                console.warn(`Skipping activity relationship: ${error}`);
+                // Continue even if one link fails
+              }
+            }
+          }
+
+          // Photos: rows pointing at the NEW local paths written before the
+          // transaction, or legacy file-path references. A photo whose
+          // pre-write failed has `data_base64` but no restored path, so it is
+          // skipped in both branches (no dead ref).
+          if (entry.photos && Array.isArray(entry.photos)) {
+            const restored = restoredPhotosByEntryId[entry.id];
+            if (restored && restored.length > 0) {
+              for (const media of restored) {
+                try {
+                  await txn.runAsync(
+                    `INSERT INTO entry_media (entry_id, file_path, media_type) VALUES (?, ?, ?)`,
+                    [entryId, media.newPath, media.media_type]
+                  );
+                } catch (error) {
+                  console.warn(`Skipping photo import: ${error}`);
+                }
+              }
+            } else {
+              for (const photo of entry.photos) {
+                // Skip embedded-byte photos here: those are handled via
+                // `restored` above (or were dropped on a write failure).
+                if (!photo || !photo.file_path || typeof photo.data_base64 === 'string') continue;
+                try {
+                  await txn.runAsync(
+                    `INSERT INTO entry_media (entry_id, file_path, media_type) VALUES (?, ?, ?)`,
+                    [entryId, photo.file_path, photo.media_type ?? 'image']
+                  );
+                } catch (error) {
+                  console.warn(`Skipping photo import: ${error}`);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Step 4: Import user settings (a Daylio import carries none)
+  await restoreSettings(txn, importData.data.settings);
 }

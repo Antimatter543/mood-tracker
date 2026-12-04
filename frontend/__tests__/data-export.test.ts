@@ -106,7 +106,9 @@ describe('importDatabaseData', () => {
   // Regression guard for migration 13 (group sort_order). Before the fix, the
   // import inserted `(name)` only, so every restored group landed on the column
   // default 0 and a user's arranged group ORDER silently collapsed on restore.
-  it('restores groups in the backup order, appended after the existing ones', async () => {
+  // A restore now replaces the groups, so the backup's ids and order come back
+  // as they were (real-engine proof: backupRestoreReplace.integration.test.ts).
+  it('restores groups with the backup\'s ids and sort_order', async () => {
     const db = makeDb();
 
     const importPayload = {
@@ -133,11 +135,6 @@ describe('importDatabaseData', () => {
       JSON.stringify(importPayload)
     );
 
-    db.getAllAsync
-      .mockResolvedValueOnce([]) // existing groups (none match by name)
-      .mockResolvedValueOnce([]); // existing activities
-    // This device already has groups occupying sort_order 1..4.
-    db.getFirstAsync.mockResolvedValueOnce({ maxOrder: 4 });
     db.runAsync.mockResolvedValue({ lastInsertRowId: 1, changes: 1 });
 
     await importDatabaseData(db as any);
@@ -147,12 +144,15 @@ describe('importDatabaseData', () => {
     expect(groupInserts).toHaveLength(2);
     // Every insert carries an explicit sort_order — never the bare (name) form.
     groupInserts.forEach((call: any[]) => expect(call[0]).toContain('sort_order'));
-    // Appended after the existing 4, in the backup's array order.
-    expect(groupInserts[0][1]).toEqual(['Chores', 5]);
-    expect(groupInserts[1][1]).toEqual(['Exercise', 6]);
+    expect(groupInserts[0][1]).toEqual([1, 'Chores', 3]);
+    expect(groupInserts[1][1]).toEqual([2, 'Exercise', 1]);
   });
 
-  it('does NOT delete all existing entries (non-destructive import)', async () => {
+  // Restore says it replaces your data, and now it does: the old rows are
+  // deleted in the SAME transaction, before the backup's rows go in (so a
+  // failure rolls both back). Real-engine proof of the outcome, rollback
+  // included: backupRestoreReplace.integration.test.ts.
+  it('replaces the existing data: clears every replaced table before inserting', async () => {
     const db = makeDb();
 
     const importPayload = {
@@ -176,21 +176,24 @@ describe('importDatabaseData', () => {
       JSON.stringify(importPayload)
     );
 
-    // Mock existing groups/activities queries
-    db.getAllAsync
-      .mockResolvedValueOnce([]) // existing groups
-      .mockResolvedValueOnce([]); // existing activities
-
     db.runAsync.mockResolvedValue({ lastInsertRowId: 1, changes: 1 });
 
-    await importDatabaseData(db as any);
+    const result = await importDatabaseData(db as any);
+    expect(result.success).toBe(true);
 
-    // Check that no blanket DELETE FROM entries (without WHERE) was issued
-    const deleteCalls = db.runAsync.mock.calls.filter((call: any[]) => {
-      const sql = (call[0] as string).trim().toUpperCase();
-      return sql === 'DELETE FROM ENTRY_ACTIVITIES' || sql === 'DELETE FROM ENTRIES';
-    });
-    expect(deleteCalls).toHaveLength(0);
+    const statements = db.runAsync.mock.calls.map((call: any[]) => String(call[0]).trim());
+    const deletes = statements.filter((sql: string) => /^DELETE FROM/i.test(sql));
+    expect(deletes).toEqual([
+      'DELETE FROM entry_activities',
+      'DELETE FROM entry_media',
+      'DELETE FROM entries',
+      'DELETE FROM activities',
+      'DELETE FROM activity_groups',
+    ]);
+    const firstInsert = statements.findIndex((sql: string) => /^INSERT/i.test(sql));
+    expect(statements.indexOf('DELETE FROM activity_groups')).toBeLessThan(firstInsert);
+    // Settings and health data are not cleared.
+    expect(statements.some((sql: string) => /DELETE FROM (user_settings|health_metrics)/i.test(sql))).toBe(false);
   });
 
   it('is robust to one embedded photo whose write fails — skips it, completes the rest', async () => {
@@ -270,7 +273,7 @@ describe('importDatabaseData', () => {
     const result = await importDatabaseData(db as any);
     expect(result.success).toBe(true);
 
-    const entryInsert = sqlCalls(db, /INSERT OR REPLACE INTO entries/i)[0];
+    const entryInsert = sqlCalls(db, /INSERT INTO entries \(id,/i)[0];
     expect(entryInsert).toBeDefined();
     expect(entryInsert![1][4]).toBe('2026-07-20T10:00:00.000Z');
   });
@@ -303,7 +306,7 @@ describe('importDatabaseData', () => {
     const result = await importDatabaseData(db as any);
     expect(result.success).toBe(true);
 
-    const entryInsert = sqlCalls(db, /INSERT OR REPLACE INTO entries/i)[0];
+    const entryInsert = sqlCalls(db, /INSERT INTO entries \(id,/i)[0];
     expect(entryInsert).toBeDefined();
     expect(entryInsert![1][4]).toBeNull();
   });

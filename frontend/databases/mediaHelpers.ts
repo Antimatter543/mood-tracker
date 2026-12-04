@@ -19,6 +19,19 @@ import * as FileSystem from 'expo-file-system/legacy';
 /** Persistent directory for all entry photos. Created on first use. */
 export const MEDIA_DIR = `${FileSystem.documentDirectory}entry_media/`;
 
+/**
+ * True when `path` names a file the app itself wrote: every writer puts files
+ * directly in MEDIA_DIR (`${MEDIA_DIR}${filename}`). A `file_path` can come
+ * from an imported v1/v2 backup, so a prefix check alone is not enough:
+ * `${MEDIA_DIR}../SQLite/moodTracker.db` starts with MEDIA_DIR too. Gate any
+ * delete driven by stored paths on this.
+ */
+export function isFileInMediaDir(path: string): boolean {
+  if (!path.startsWith(MEDIA_DIR)) return false;
+  const name = path.slice(MEDIA_DIR.length);
+  return name.length > 0 && !name.includes('/') && !name.includes('\\') && name !== '.' && name !== '..';
+}
+
 /** Ensure the media directory exists (idempotent). */
 export async function ensureMediaDir(): Promise<void> {
   const info = await FileSystem.getInfoAsync(MEDIA_DIR);

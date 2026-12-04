@@ -73,7 +73,7 @@ const writtenFiles = (): [string, string][] =>
 const pickFileWithContents = (contents: string) =>
   (FileSystem.readAsStringAsync as jest.Mock).mockResolvedValueOnce('eyJk').mockResolvedValueOnce(contents);
 
-const entryInserts = (db: MockDb) => sqlCalls(db, /INSERT OR REPLACE INTO entries/i);
+const entryInserts = (db: MockDb) => sqlCalls(db, /INSERT INTO entries \(id,/i);
 
 /** A db whose export queries return one entry with a private note. */
 const exportingDb = () => {

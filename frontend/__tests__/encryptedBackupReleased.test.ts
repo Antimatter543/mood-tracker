@@ -81,7 +81,7 @@ const restoringDb = () => {
   return db;
 };
 
-const entryInserts = (db: MockDb) => sqlCalls(db, /INSERT OR REPLACE INTO entries/i);
+const entryInserts = (db: MockDb) => sqlCalls(db, /INSERT INTO entries \(id,/i);
 
 /**
  * Answers with the password once, then gives up. Restore re-asks after a
