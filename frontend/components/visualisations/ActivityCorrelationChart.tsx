@@ -22,6 +22,11 @@ import {
   type ActivityCorrelationRawRow,
   type ActivityCorrelationResult,
 } from './transforms/activityCorrelation';
+import { OverlayModal } from '../OverlayModal';
+import ActivityInsightsDetail from '../ActivityInsightsDetail';
+import { getActivity } from '@/databases/activities';
+import { Feather } from '@expo/vector-icons';
+import { Activity } from '../types';
 
 const BAR_HEIGHT = 12;
 const MAX_MOOD = 10;
@@ -39,28 +44,39 @@ const CorrelationRow = ({
   item,
   colors,
   styles,
-  svgW,
   positiveColor,
   negativeColor,
   carryover,
-  onLayout,
   onExclude,
 }: {
   item: ActivityCorrelationResult;
   colors: ThemeColors;
   styles: Styles;
-  svgW: number;
   positiveColor: string;
   negativeColor: string;
   carryover: boolean;
-  onLayout: (width: number) => void;
   onExclude: (name: string) => void;
 }) => {
-  const withW = (item.avg_with / MAX_MOOD) * svgW;
-  const withoutW = (item.avg_without / MAX_MOOD) * svgW;
   const deltaPositive = item.delta >= 0;
+  const db = useSQLiteContext();
+  const [selected, setSelected] = useState<Activity | null>(null);
+
+  const onSelectActivity = async (id: number) => {
+      const activity = await getActivity(db, id);
+      setSelected(activity);
+  };
+  
   return (
     <View style={styles.row}>
+      <Pressable
+          key={item.activity_id}
+          onPress={() => onSelectActivity(item.activity_id)}
+          style={({ pressed }) => [
+              pressed && styles.rowPressed,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${item.activity_name} insights`}
+      >
       <View style={styles.rowHeader}>
         <View style={styles.nameWrap}>
           <Text style={styles.activityName}>{item.activity_name}</Text>
@@ -84,65 +100,87 @@ const CorrelationRow = ({
           >
             <Ionicons name="eye-off-outline" size={16} color={colors.textSecondary} />
           </Pressable>
+          <Feather
+              name="chevron-right"
+              size={18}
+              color={colors.textSecondary}
+          />
         </View>
       </View>
 
       <View
         style={styles.barBlock}
-        onLayout={(e) => onLayout(e.nativeEvent.layout.width)}
       >
         <View style={styles.barRow}>
           <Text style={styles.barLabel}>With</Text>
-          <Svg width={svgW} height={BAR_HEIGHT}>
-            <Rect
-              x={0}
-              y={0}
-              width={svgW}
-              height={BAR_HEIGHT}
-              rx={BAR_HEIGHT / 2}
-              fill={colors.overlays.tag}
-            />
-            <Rect
-              x={0}
-              y={0}
-              width={Math.max(0, withW)}
-              height={BAR_HEIGHT}
-              rx={BAR_HEIGHT / 2}
-              fill={positiveColor}
-            />
-          </Svg>
+          <View style={styles.barGraph}>
+            <Svg height={BAR_HEIGHT} width='100%'>
+              <Rect
+                x={0}
+                y={0}
+                width='100%'
+                height={BAR_HEIGHT}
+                rx={BAR_HEIGHT / 2}
+                fill={colors.overlays.tag}
+              />
+              <Rect
+                x={0}
+                y={0}
+                width={Math.max(0, item.avg_with / MAX_MOOD * 100) + '%'}
+                height={BAR_HEIGHT}
+                rx={BAR_HEIGHT / 2}
+                fill={positiveColor}
+              />
+            </Svg>
+          </View>
           <Text style={styles.barValue}>{item.avg_with.toFixed(1)}</Text>
         </View>
 
         <View style={styles.barRow}>
           <Text style={styles.barLabel}>Without</Text>
-          <Svg width={svgW} height={BAR_HEIGHT}>
-            <Rect
-              x={0}
-              y={0}
-              width={svgW}
-              height={BAR_HEIGHT}
-              rx={BAR_HEIGHT / 2}
-              fill={colors.overlays.tag}
-            />
-            <Rect
-              x={0}
-              y={0}
-              width={Math.max(0, withoutW)}
-              height={BAR_HEIGHT}
-              rx={BAR_HEIGHT / 2}
-              fill={colors.textSecondary}
-            />
-          </Svg>
+          <View style={styles.barGraph}>
+            <Svg height={BAR_HEIGHT} width='100%'>
+              <Rect
+                x={0}
+                y={0}
+                width='100%'
+                height={BAR_HEIGHT}
+                rx={BAR_HEIGHT / 2}
+                fill={colors.overlays.tag}
+              />
+              <Rect
+                x={0}
+                y={0}
+                width={Math.max(0, item.avg_without / MAX_MOOD * 100) + '%'}
+                height={BAR_HEIGHT}
+                rx={BAR_HEIGHT / 2}
+                fill={colors.textSecondary}
+              />
+            </Svg>
+          </View>
           <Text style={styles.barValue}>{item.avg_without.toFixed(1)}</Text>
         </View>
       </View>
+      </Pressable>
 
       <Text style={styles.sample}>
         {carryover
           ? `n ≈ ${Math.round(item.count_with)} with / ${Math.round(item.count_without)} without`
           : `n = ${item.count_with} with / ${item.count_without} without`}
       </Text>
+
+      <OverlayModal
+          visible={selected !== null}
+          onClose={() => setSelected(null)}
+          fullScreen
+      >
+          {selected && (
+              <ActivityInsightsDetail
+                  activity={selected}
+                  onClose={() => setSelected(null)}
+              />
+          )}
+      </OverlayModal>
     </View>
   );
 };
@@ -150,11 +188,10 @@ const CorrelationRow = ({
 const ActivityCorrelationChart = () => {
   const colors = useThemeColors();
   const db = useSQLiteContext();
-  const { periodWindow } = useTimeframe();
+  const { periodLabel, periodWindow } = useTimeframe();
   const { settings } = useSettings();
   const carryover = settings.activity_carryover;
   const [meaningful, setMeaningful] = useState<ActivityCorrelationResult[]>([]);
-  const [barWidth, setBarWidth] = useState(0);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
@@ -243,32 +280,26 @@ const ActivityCorrelationChart = () => {
         <Text style={styles.title}>Activity Correlation</Text>
         <View style={styles.emptyState}>
           <Text style={styles.emptyText}>
-            Not enough data yet. Log activities across more days (at least 5 with
-            and 5 without each activity) or try a longer timeframe.
+            Not enough data for {periodLabel}. Change the period or log activities
+            across more days (at least 5 with and 5 without each activity).
           </Text>
         </View>
       </Card>
     );
   }
 
-  const svgW = barWidth > 0 ? barWidth : 1;
   const positiveColor = colors.accent;
   const negativeColor = colors.isDark ? '#FF8A80' : '#E57373';
-  const onRowLayout = (w: number) => {
-    if (w > 0 && Math.abs(w - barWidth) > 1) setBarWidth(w);
-  };
 
   const renderRow = (item: ActivityCorrelationResult) => (
     <CorrelationRow
-      key={item.activity_name}
+      key={item.activity_id}
       item={item}
       colors={colors}
       styles={styles}
-      svgW={svgW}
       positiveColor={positiveColor}
       negativeColor={negativeColor}
       carryover={carryover}
-      onLayout={onRowLayout}
       onExclude={handleExclude}
     />
   );
@@ -404,6 +435,9 @@ const makeStyles = (colors: ThemeColors) =>
     row: {
       marginBottom: 18,
     },
+    rowPressed: {
+        opacity: 0.6,
+    },
     rowHeader: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -444,6 +478,9 @@ const makeStyles = (colors: ThemeColors) =>
       width: 56,
       fontSize: 11,
       color: colors.textSecondary,
+    },
+    barGraph: {
+      flex: 1,
     },
     barValue: {
       width: 30,

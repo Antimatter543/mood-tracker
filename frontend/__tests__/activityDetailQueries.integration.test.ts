@@ -15,6 +15,7 @@ import {
     ENTRIES_FOR_ACTIVITY,
     ENTRIES_FOR_ACTIVITY_IN_RANGE,
     CO_OCCURRING_ACTIVITIES,
+    CO_OCCURRING_ACTIVITIES_IN_RANGE,
     ACTIVITY_ENTRY_COUNTS,
 } from '@/components/visualisations/queries';
 
@@ -60,10 +61,10 @@ describeSqlite('per-activity detail queries — real SQLite execution', () => {
 
     it('ENTRIES_FOR_ACTIVITY returns exactly the activity\'s entries, oldest→newest', () => {
         const rows = db.prepare(ENTRIES_FOR_ACTIVITY).all(1); // Running
-        expect(rows.map((r: any) => r.id)).toEqual([1, 2, 3, 5]);
+        expect(rows.map((r: any) => r.entry_id)).toEqual([1, 2, 3, 5]);
         expect(rows.map((r: any) => r.mood)).toEqual([4, 8, 3, 9]);
         // Reading's lone entry is excluded.
-        expect(db.prepare(ENTRIES_FOR_ACTIVITY).all(4).map((r: any) => r.id)).toEqual([6]);
+        expect(db.prepare(ENTRIES_FOR_ACTIVITY).all(4).map((r: any) => r.entry_id)).toEqual([6]);
     });
 
     it('ENTRIES_FOR_ACTIVITY_IN_RANGE range-filters on the raw instant', () => {
@@ -71,7 +72,7 @@ describeSqlite('per-activity detail queries — real SQLite execution', () => {
         const rows = db
             .prepare(ENTRIES_FOR_ACTIVITY_IN_RANGE)
             .all(1, '2026-06-02T00:00:00Z', '2026-06-05T23:59:59Z');
-        expect(rows.map((r: any) => r.id)).toEqual([2, 3, 5]);
+        expect(rows.map((r: any) => r.entry_id)).toEqual([2, 3, 5]);
     });
 
     it('CO_OCCURRING_ACTIVITIES ranks other activities by shared entries, excluding itself', () => {
@@ -89,6 +90,25 @@ describeSqlite('per-activity detail queries — real SQLite execution', () => {
 
     it('CO_OCCURRING_ACTIVITIES is empty for a never-paired activity', () => {
         expect(db.prepare(CO_OCCURRING_ACTIVITIES).all(4)).toEqual([]); // Reading
+    });
+
+    it('CO_OCCURRING_ACTIVITIES_IN_RANGE binds [activity_id, start, end] in that order', () => {
+        const all = db
+            .prepare(CO_OCCURRING_ACTIVITIES_IN_RANGE)
+            .all(1, '2026-06-01T00:00:00Z', '2026-06-30T23:59:59Z');
+        expect(all.map((r: any) => ({ id: r.id, name: r.name, n: r.n }))).toEqual([
+            { id: 3, name: 'Gym', n: 2 },
+            { id: 2, name: 'Work', n: 1 },
+        ]);
+        // A range covering only Jun 2-3 leaves Gym as the sole co-occurring activity
+        const narrow = db
+            .prepare(CO_OCCURRING_ACTIVITIES_IN_RANGE)
+            .all(1, '2026-06-02T00:00:00Z', '2026-06-03T23:59:59Z');
+        expect(narrow.map((r: any) => ({ id: r.id, n: r.n }))).toEqual([{ id: 3, n: 2 }]);
+        // A range with no Running entries pairs nothing
+        expect(
+            db.prepare(CO_OCCURRING_ACTIVITIES_IN_RANGE).all(1, '2026-07-01T00:00:00Z', '2026-07-31T23:59:59Z')
+        ).toEqual([]);
     });
 
     it('ACTIVITY_ENTRY_COUNTS counts entries per activity', () => {

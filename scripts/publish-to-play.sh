@@ -77,6 +77,8 @@ command -v jq    >/dev/null || die "jq not on PATH"
 command -v node  >/dev/null || die "node not on PATH"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/play-track.sh
+. "$ROOT/scripts/lib/play-track.sh"   # play_read_track: fail-closed Play track reader
 APP_JSON="$ROOT/frontend/app.json"
 CHANGELOG="$ROOT/frontend/CHANGELOG.md"
 [ -f "$APP_JSON" ] || die "frontend/app.json not found at $APP_JSON"
@@ -104,7 +106,10 @@ echo "Resolved: version=$VERSION  versionCode=$VERSION_CODE  package=$PKG"
 # present on the track, robust to both the activeArtifacts[].versionCode shape (drafts,
 # what `tracks releases list` returns) and the flat versionCodes[] shape.
 echo "Checking whether versionCode $VERSION_CODE is already on the '$TRACK' track…"
-TRACK_JSON="$(gplay tracks releases list --package "$PKG" --track "$TRACK" 2>/dev/null || echo '{}')"
+# Fail CLOSED: a failed read must not fall through to an upload (that is how the 2026-09-30
+# 403 "Version code 21500 has already been used" happened). See scripts/lib/play-track.sh.
+TRACK_JSON="$(play_read_track "$PKG" "$TRACK")" \
+  || die "could not read the '$TRACK' track (503/network/auth after ${PLAY_READ_TRIES:-3} tries); not uploading on an unknown track state. Re-run later."
 EXISTING_CODES="$(echo "$TRACK_JSON" | jq -r '
   (.releases // [])
   | map((.versionCodes // []) + ((.activeArtifacts // []) | map(.versionCode)))

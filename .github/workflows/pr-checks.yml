@@ -66,6 +66,11 @@ jobs:
       - name: Goldens harness self-test
         run: bash scripts/test-e2e-goldens.sh
 
+      # The Play publish poller (scripts/publish-on-tag.sh) against a shimmed gplay/gh: a failed
+      # track read must be "retry", never "empty track" (scripts/lib/play-track.sh header).
+      - name: Play track reader self-test
+        run: bash scripts/test-play-track.sh
+
       - run: npm ci
 
       # The pixel verdict itself (scripts/golden-diff.mjs) on generated PNGs: misses, missing and
