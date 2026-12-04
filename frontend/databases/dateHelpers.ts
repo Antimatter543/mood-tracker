@@ -35,7 +35,7 @@
 
 import { now } from '@/lib/clock';
 
-export const DATETIME_FORMAT_RE = /^(\d{4})-(\d{2})-(\d{2})(T(\d{2}):(\d{2})(:(\d{2}))?(\.\d{3})?)?Z?$/;
+export const DATETIME_FORMAT_RE = /^(\d{4})-(\d{2})-(\d{2})([T ](\d{2}):(\d{2})(:(\d{2}))?(\.\d{3})?)?Z?$/;
 
 /**
  * Returns the UTC ISO timestamp for the start of the local-timezone day
@@ -45,7 +45,9 @@ export const DATETIME_FORMAT_RE = /^(\d{4})-(\d{2})-(\d{2})(T(\d{2}):(\d{2})(:(\
  * by user-local day.
  */
 export function startOfLocalDay(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
+  // convertStringToDate: a bare 'YYYY-MM-DD' key is LOCAL midnight. `new
+  // Date(key)` reads it as UTC midnight, the previous local day west of UTC.
+  const d = convertStringToDate(date);
   const local = new Date(d.getTime());
   local.setHours(0, 0, 0, 0);
   return local.toISOString();
@@ -59,7 +61,7 @@ export function startOfLocalDay(date: Date | string): string {
  * by user-local day.
  */
 export function endOfLocalDay(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
+  const d = convertStringToDate(date); // day key = local day (see startOfLocalDay)
   const local = new Date(d.getTime());
   local.setHours(23, 59, 59, 999);
   return local.toISOString();
@@ -205,8 +207,11 @@ export function isSameLocalDay(a: Date, b: Date): boolean {
  * accidentally roll the calendar.
  */
 export function addDays(date: string, days: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  const result = new Date(y, m - 1, d);
-  result.setDate(result.getDate() + days);
-  return localDateString(result);
+  const d = convertStringToDate(date);
+  if (!d || isNaN(d.getTime()))
+    throw new Error(`Invalid date passed to addDays: ${date}`);
+
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + days);
+  return localDateString(d);
 }

@@ -54,6 +54,9 @@ set -uo pipefail
 
 # Cron-safe environment (mirrors astra-daily-needle.sh exactly — cron has no profile).
 export PATH="/home/astraedus/.local/bin:/home/astraedus/bin:/home/astraedus/.nvm/versions/node/v24.14.0/bin:$PATH"
+# Test seam: scripts/test-play-track.sh puts its gplay/gh shims FIRST so the self-test never
+# reaches the real Play API from a laptop where the dirs above exist. Never set by the cron.
+[ -n "${PUBLISH_TEST_BIN:-}" ] && export PATH="$PUBLISH_TEST_BIN:$PATH"
 export HOME="/home/astraedus"
 
 # gplay creds: interactive shells get GPLAY_SERVICE_ACCOUNT_JSON from the profile, but
@@ -76,6 +79,8 @@ FRONTEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"      # frontend/
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"       # soulsync/ (git root)
 APP_JSON="$FRONTEND_DIR/app.json"
 PUBLISH="$REPO_ROOT/scripts/publish-to-play.sh"
+# shellcheck source=../../scripts/lib/play-track.sh
+. "$REPO_ROOT/scripts/lib/play-track.sh"   # play_read_track: fail-closed Play track reader
 
 LOG="${SOULSYNC_PLAY_LOG:-$HOME/ops/runtime/soulsync-play.log}"
 mkdir -p "$(dirname "$LOG")"
@@ -130,7 +135,13 @@ VERSION_CODE="$VC_APP"
 # Read-only (no edit). Robust to both shapes publish-to-play handles: the flat
 # .versionCodes[] and the draft .activeArtifacts[].versionCode. In steady state this is
 # the ONLY API call a tick makes.
-TRACK_JSON="$(gplay tracks releases list --package "$PKG" --track "$TRACK" 2>/dev/null || echo '{}')"
+# A FAILED read is "unknown, retry next tick", never "empty track": treating a 503 as empty is
+# what kept re-delegating already-live releases to publish-to-play.sh (scripts/lib/play-track.sh
+# header has the log evidence). Fail-safe direction: skip the tick, never upload on a guess.
+if ! TRACK_JSON="$(play_read_track "$PKG" "$TRACK")"; then
+  log "Play track read failed ${PLAY_READ_TRIES:-3}x (503/network/auth), track state UNKNOWN, not empty; retry next tick"
+  exit 0
+fi
 EXISTING_CODES="$(echo "$TRACK_JSON" | jq -r '
   (.releases // [])
   | map((.versionCodes // []) + ((.activeArtifacts // []) | map(.versionCode)))

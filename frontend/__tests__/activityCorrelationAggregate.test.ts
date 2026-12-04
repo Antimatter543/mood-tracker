@@ -39,6 +39,11 @@ const rowMulti = (
 });
 
 describe('aggregateActivityCorrelation', () => {
+  it('is total on nullish input (the empty-rows early return must not read .length of null)', () => {
+    expect(aggregateActivityCorrelation(null as never)).toEqual([]);
+    expect(aggregateActivityCorrelation(undefined as never)).toEqual([]);
+  });
+
   beforeEach(() => {
     nextId = 1;
   });

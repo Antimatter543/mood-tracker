@@ -103,7 +103,7 @@ describe('classifyVariability', () => {
     it('is insufficient below the sample gate, with calm low-data copy', () => {
         const r = classifyVariability([5, 5, 5, 5], { label }); // 4 < 5
         expect(r.kind).toBe('insufficient');
-        expect(r.headline).toBe('Not enough yet');
+        expect(r.headline).toBe('Not enough entries');
         expect(r.detail).toContain('Gym');
     });
 
@@ -208,7 +208,21 @@ describe('activityMoodImpact', () => {
         expect(r.isMeaningful).toBe(true);
     });
 
-    it('returns per-DAY averages (a busy day counts once), when perEntry is false or missing', () => {
+    it('reports whole logged days, even when carryover makes the weights fractional', () => {
+        // Logged on ONE day; carryover spreads part of its weight onto the next
+        // day's entries, so count_with is fractional (it was shown as "1.65 days").
+        const all = [
+            atTime('2026-04-01T09:00:00', 7, 1),
+            atTime('2026-04-01T20:00:00', 6),
+            atTime('2026-04-02T09:00:00', 5),
+            atTime('2026-04-03T09:00:00', 4),
+        ];
+        const r = activityMoodImpact(1, all, MIN_SAMPLES, true);
+        expect(Number.isInteger(r.withCount)).toBe(false); // the weighted gate input
+        expect(r.withDays).toBe(1); // what the copy says
+    });
+
+    it('returns per-DAY averages (a busy day counts once)', () => {
         const all = [
             atTime('2026-02-01T09:00:00', 3),
             atTime('2026-02-01T12:00:00', 4),
@@ -224,7 +238,7 @@ describe('activityMoodImpact', () => {
         expect(r.isMeaningful).toBe(false); // < MIN_SAMPLES on each side
     });
 
-    it('returns all entries when perEntry is true', () => {
+    it('compares single entries when perEntry is true', () => {
         const all = [
             // Activity not logged
             atTime('2026-02-01T09:00:00', 3),
@@ -234,11 +248,12 @@ describe('activityMoodImpact', () => {
             atTime('2026-02-02T09:00:00', 8, 1),
             atTime('2026-02-02T18:00:00', 10, 1)
         ];
-        const r = activityMoodImpact(1, all, MIN_SAMPLES, true);
+        const r = activityMoodImpact(1, all, MIN_SAMPLES, false, undefined, true);
         expect(r.withAvg).toBe(9);
         expect(r.withoutAvg).toBe(3);
         expect(r.withCount).toBe(2);
         expect(r.withoutCount).toBe(3);
+        expect(r.withEntries).toBe(2); // what the per-entry copy says
         expect(r.isMeaningful).toBe(false); // < MIN_SAMPLES on each side
     });
 
@@ -250,19 +265,14 @@ describe('activityMoodImpact', () => {
         expect(r.delta).toBeNull();
         expect(r.isMeaningful).toBe(false);
 
-        r = activityMoodImpact(1, only, MIN_SAMPLES, true, false); // every day is a "with" day
+        // (minSamples, carryover, windowStart, perEntry)
+        r = activityMoodImpact(1, only, MIN_SAMPLES, false, undefined, true); // every entry is a "with" entry
         expect(r.withAvg).toBe(7);
         expect(r.withoutAvg).toBeNull();
         expect(r.delta).toBeNull();
         expect(r.isMeaningful).toBe(false);
 
-        r = activityMoodImpact(1, only, MIN_SAMPLES, true, true); // every day is a "with" day
-        expect(r.withAvg).toBe(7);
-        expect(r.withoutAvg).toBeNull();
-        expect(r.delta).toBeNull();
-        expect(r.isMeaningful).toBe(false);
-
-        r = activityMoodImpact(1, only, MIN_SAMPLES, false, true); // every day is a "with" day
+        r = activityMoodImpact(1, only, MIN_SAMPLES, true, undefined, true);
         expect(r.withAvg).toBe(7);
         expect(r.withoutAvg).toBeNull();
         expect(r.delta).toBeNull();
@@ -273,18 +283,15 @@ describe('activityMoodImpact', () => {
         expect(() => activityMoodImpact(1, [])).not.toThrow();
         expect(activityMoodImpact(1, []).withAvg).toBeNull();
 
-        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, true, false)).not.toThrow();
+        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, true)).not.toThrow();
         expect(activityMoodImpact(1, []).withAvg).toBeNull();
-
-        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, true, true)).not.toThrow();
-        expect(activityMoodImpact(1, []).withAvg).toBeNull();
-
-        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, false, true)).not.toThrow();
-        expect(activityMoodImpact(1, []).withAvg).toBeNull();
+        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, false, undefined, true)).not.toThrow();
+        expect(() => activityMoodImpact(1, [], MIN_SAMPLES, true, undefined, true)).not.toThrow();
+        expect(activityMoodImpact(1, [], MIN_SAMPLES, false, undefined, true).withAvg).toBeNull();
     });
 
-    it('delta calculated properly with enough decimals', () => {
-        // withAvg 6.25, withoutAvg 5.04: delta  = +1.2.
+    it('delta is calculated from the rounded averages, with enough decimals', () => {
+        // withAvg 6.25, withoutAvg 5.04: printed 6.3/5.0, so delta = round1(6.3 - 5.0) = +1.3.
         const all = [
             // 4 "with" days averaging 6.25 (6+6+6+7 = 25)
             at('2026-04-01', 6, 1),
@@ -386,9 +393,9 @@ describe('sparklinePoints', () => {
 
 describe('topCoOccurring', () => {
     const rows: CoOccurringRow[] = [
-        { id: 3, name: 'Gym', icon_family: 'Feather', icon_name: 'activity', n: 5 },
-        { id: 2, name: 'Work', icon_family: 'Feather', icon_name: 'briefcase', n: 2 },
-        { id: 9, name: 'Empty', icon_family: 'Feather', icon_name: 'circle', n: 0 },
+        { id: 3, group_id: 1, name: 'Gym', icon_family: 'Feather', icon_name: 'activity', n: 5, position: 1 },
+        { id: 2, group_id: 1, name: 'Work', icon_family: 'Feather', icon_name: 'briefcase', n: 2, position: 2 },
+        { id: 9, group_id: 1, name: 'Empty', icon_family: 'Feather', icon_name: 'circle', n: 0, position: 3 },
     ];
 
     it('drops zero-count rows and caps to the limit', () => {
@@ -403,31 +410,57 @@ describe('topCoOccurring', () => {
 });
 
 describe('withEntryCounts', () => {
+    const groups = [
+        { id: 1, name: 'Group 1', sort_order: 1, },
+        { id: 2, name: 'Group 2', sort_order: 2, },
+        { id: 3, name: 'Group 3', sort_order: 3, },
+    ];
     const activities = [
-        { id: 1, name: 'Running' },
-        { id: 2, name: 'Work' },
-        { id: 3, name: 'Aardvark' },
+        { id: 1, name: 'Running', group_id: 2 },
+        { id: 2, name: 'Work', group_id: 1 },
+        { id: 3, name: 'Aardvark', group_id: 3 },
     ];
 
-    it('decorates with counts and sorts most-logged first, then name', () => {
-        const out = withEntryCounts(activities, [
+    it('decorates with counts and group, and sorts most-logged first, then name', () => {
+        const out = withEntryCounts(activities, groups, [
             { activity_id: 1, n: 3 },
             { activity_id: 2, n: 3 },
             // id 3 has no count row → 0
         ]);
         // ties (Running 3, Work 3) resolve by name; Aardvark (0) last.
         expect(out.map((a) => a.name)).toEqual(['Running', 'Work', 'Aardvark']);
+        expect(out.map((a) => a.group)).toEqual(['Group 2', 'Group 1', 'Group 3']);
         expect(out.map((a) => a.entryCount)).toEqual([3, 3, 0]);
     });
 
+    it('decorates undefined group, if group is not found or groups is empty ', () => {
+        // Unknown group
+        let out = withEntryCounts(activities.map((a) => ({...a, group_id: 18 })), groups, [
+            { activity_id: 1, n: 3 },
+            { activity_id: 2, n: 3 },
+        ]);
+        expect(out.map((a) => a.group)).toEqual([undefined, undefined, undefined]);
+
+        // Empty groups parameter
+        out = withEntryCounts(activities, [], [
+            { activity_id: 1, n: 3 },
+            { activity_id: 2, n: 3 },
+        ]);
+        expect(out.map((a) => a.group)).toEqual([undefined, undefined, undefined]);
+    });
+
     it('defaults missing counts to 0 and never throws on nullish input', () => {
-        expect(withEntryCounts(activities, [])[0].entryCount).toBe(0);
-        expect(() => withEntryCounts([], [])).not.toThrow();
+        expect(withEntryCounts(activities, groups, [])[0].entryCount).toBe(0);
+        expect(() => withEntryCounts([], [], [])).not.toThrow();
     });
 });
 
 describe('filterActivitiesByQuery', () => {
-    const activities = [{ name: 'Running' }, { name: 'Reading' }, { name: 'Gym' }];
+    const activities = [
+        { name: 'Running', group: 'Activity' },
+        { name: 'Reading', group: 'Activity' },
+        { name: 'Gym', group: 'Emotions' }
+    ];
 
     it('returns all on an empty / whitespace query', () => {
         expect(filterActivitiesByQuery(activities, '')).toHaveLength(3);
@@ -445,6 +478,14 @@ describe('filterActivitiesByQuery', () => {
     it('returns empty when nothing matches', () => {
         expect(filterActivitiesByQuery(activities, 'zzz')).toEqual([]);
     });
+
+    it('filters case-insensitively by group substring', () => {
+        expect(filterActivitiesByQuery(activities, 'activity').map((a) => a.name)).toEqual([
+            'Running',
+            'Reading',
+        ]);
+        expect(filterActivitiesByQuery(activities, 'EMOTIONS').map((a) => a.name)).toEqual(['Gym']);
+    });
 });
 
 describe('visibleActivities (top-N cap + search bypass)', () => {
@@ -452,6 +493,7 @@ describe('visibleActivities (top-N cap + search bypass)', () => {
     // the list it's given). 15 items so we straddle the default cap of 10.
     const many = Array.from({ length: 15 }, (_, i) => ({
         name: `Activity ${String(i + 1).padStart(2, '0')}`,
+        group: i < 5 ? 'Group 1' : i < 10 ? 'Group 2' : 'Group 3',
     }));
     const few = many.slice(0, 4); // fewer than the cap
 

@@ -4,7 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import { useCallback, useMemo, useEffect, useRef } from "react";
-import { AppState, AppStateStatus, View } from "react-native";
+import { AppState, AppStateStatus, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as SystemUI from "expo-system-ui";
 import { DataProvider } from "../../context/DataContext";
@@ -20,6 +20,7 @@ import { reconcileReminders } from "@/lib/notifications";
 import { enabledReminders, parseReminders } from "@/lib/reminders";
 import { OverlayProvider } from "@/context/OverlayHost";
 import { buildTabBarStyle } from "@/lib/tabBarStyle";
+import { TimeframeProvider } from "@/context/TimeframeContext";
 import { TAB_BUTTON_TEST_IDS } from "@/lib/tabTestIds";
 import { now } from "@/lib/clock";
 import { runDailyHealthSyncIfDue } from "@/lib/healthDailySync";
@@ -40,16 +41,18 @@ export default function RootLayout() {
         <SQLiteProvider databaseName={DATABASE_NAME} onInit={initializeDatabase}>
             <DataProvider value={{ refetchEntries }}>
                 <SettingsProvider>
-                    {/* OverlayProvider hosts our in-tree native-<Modal> replacement.
-                        It MUST sit inside SQLite/Data/Settings so the overlays it
-                        mounts (entry form, settings dropdown) can read those
-                        contexts, and its overlay slots render after <Tabs> so they
-                        paint above the floating tab bar. See context/OverlayHost.tsx. */}
-                    <OverlayProvider>
-                        <NotificationReArm />
-                        <HealthDailySync />
-                        <TabNavigator />
-                    </OverlayProvider>
+                    <TimeframeProvider>
+                        {/* OverlayProvider hosts our in-tree native-<Modal> replacement.
+                            It MUST sit inside SQLite/Data/Settings so the overlays it
+                            mounts (entry form, settings dropdown) can read those
+                            contexts, and its overlay slots render after <Tabs> so they
+                            paint above the floating tab bar. See context/OverlayHost.tsx. */}
+                        <OverlayProvider>
+                            <NotificationReArm />
+                            <HealthDailySync />
+                            <TabNavigator />
+                        </OverlayProvider>
+                    </TimeframeProvider>
                 </SettingsProvider>
             </DataProvider>
         </SQLiteProvider>
@@ -223,6 +226,7 @@ function TabNavigator() {
                 tabBarIcon: ({ color, focused }) => (
                     <Ionicons name={focused ? 'stats-chart' : 'stats-chart-outline'} color={color} size={24} />),
             }} />
+
             <Tabs.Screen name="timeline" options={{
                 title: 'Timeline',
                 tabBarButtonTestID: TAB_BUTTON_TEST_IDS.timeline,

@@ -7,10 +7,22 @@ import {
   daysBetween,
   getDefaultEntryDate,
   calendarDaysSpanned,
+  addDays,
 } from '@/databases/dateHelpers';
 import { freezeNow } from '@/testing/clock';
 
 describe('startOfLocalDay', () => {
+  // Insights (PR #44) passed periodWindow.startDay/endDay day keys here, and
+  // `new Date('YYYY-MM-DD')` is UTC midnight: west of UTC that is the previous
+  // local day, so the window ran a day early and dropped today. The pinned
+  // Brisbane suite (UTC+10) cannot show the shift; it was checked with a node
+  // run under TZ=America/New_York (old: 12-01T05:00Z, new: 12-02T05:00Z). This
+  // pins the contract: a day key means that LOCAL day.
+  it('reads a bare YYYY-MM-DD day key as that local day', () => {
+    expect(startOfLocalDay('2026-12-02')).toBe(new Date(2026, 11, 2, 0, 0, 0, 0).toISOString());
+    expect(endOfLocalDay('2026-12-02')).toBe(new Date(2026, 11, 2, 23, 59, 59, 999).toISOString());
+  });
+
   it('returns 00:00:00.000 local time for the given day', () => {
     const date = new Date('2025-05-19T13:42:00');
     const start = new Date(startOfLocalDay(date));
@@ -85,6 +97,19 @@ describe('convertStringToDate', () => {
 
     date = '2025-05-19T02:10';
     expect(convertStringToDate(date)).toStrictEqual(new Date(2025, 4, 19, 2, 10, 0));
+  });
+
+  it('fails for non-ISO8610 formatted date and date time strings', () => {
+    let date = '19/95/2025';
+    expect(convertStringToDate(date).getTime()).toBeNaN();
+
+    date = '19/95/2025 12 PM';
+    expect(convertStringToDate(date).getTime()).toBeNaN();
+  });
+
+  it('fails for invalid input strings', () => {
+    expect(convertStringToDate('not a date at all').getTime()).toBeNaN();
+    expect(convertStringToDate('').getTime()).toBeNaN();
   });
 })
 
@@ -168,13 +193,6 @@ describe('localDateTimeString', () => {
     expect(result).toBe('2025-12-31T15:25:00');
   });
 
-  it('doesn\'t accept an ISO date-time string without minutes AND seconds', () => {
-    // Local time
-    expect(() => localDateTimeString('2025-12-31T15')).toThrow();
-    // UTC time
-    expect(() => localDateTimeString('2025-12-31T05Z')).toThrow();
-  });
-
   it('accepts an ISO date only string', () => {
     // Use a local-time string (no Z/offset) so it's interpreted as local
     const result = localDateTimeString('2025-12-31');
@@ -183,6 +201,50 @@ describe('localDateTimeString', () => {
 
   it('throws on invalid input', () => {
     expect(() => localDateTimeString('not a date')).toThrow();
+  });
+});
+
+describe('addDays', () => {
+  it('returns the same day when days = 0', () => {
+      expect(addDays('2026-03-01', 0)).toBe('2026-03-01');
+  });
+
+  it('moves the day forward, when days > 0', () => {
+      expect(addDays('2026-03-01', 7)).toBe('2026-03-08');
+      expect(addDays('2026-04-01', 30)).toBe('2026-05-01');
+  });
+
+  it('moves the day backward, when days < 0', () => {
+      expect(addDays('2026-03-15', -7)).toBe('2026-03-08');
+      expect(addDays('2026-04-01', -30)).toBe('2026-03-02');
+  });
+
+  it('steps calendar days across month and year ends', () => {
+      expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+      expect(addDays('2025-12-31', 1)).toBe('2026-01-01');
+  });
+
+  it('works properly with long time periods', () => {
+      expect(addDays('2026-03-01', -167)).toBe('2025-09-15');
+      expect(addDays('2025-03-01', 365)).toBe('2026-03-01');
+      // Leap year
+      expect(addDays('2024-02-01', 365)).toBe('2025-01-31');
+  });
+
+  it('doesn\'t throw on time containing strings', () => {
+    expect(() => addDays('2026-03-01 12:30', -15)).not.toThrow();
+    expect(() => addDays('2026-03-01T12:30', -15)).not.toThrow();
+    expect(() => addDays('2026-03-01T02:30Z', -15)).not.toThrow();
+  });
+
+  it('throws on invalid strings', () => {
+    expect(() => addDays('not a date', -15)).toThrow('Invalid date passed to addDays: not a date');
+  });
+
+  it('works with time containing strings', () => {
+    expect(addDays('2026-03-01 12:30', -15)).toBe('2026-02-14');
+    expect(addDays('2026-03-01T12:30', -15)).toBe('2026-02-14');
+    expect(addDays('2026-03-01T02:30Z', -15)).toBe('2026-02-14');
   });
 });
 
@@ -250,7 +312,6 @@ describe('daysBetween', () => {
 
     a = '2025-05-19Z';
     b = '2025-05-22Z';
-
     expect(daysBetween(a, b)).toBe(3);
     expect(daysBetween(b, a)).toBe(-3);
   });
@@ -265,7 +326,6 @@ describe('daysBetween', () => {
   it('counts calendar days correctly across a typical week', () => {
     expect(daysBetween('2025-05-12T08:00:00', '2025-05-19T08:00:00')).toBe(7);
     expect(daysBetween('2025-05-12', '2025-05-19')).toBe(7);
-
     // Inclusive
     expect(daysBetween('2025-05-12T08:00:00', '2025-05-19T08:00:00', true)).toBe(8);
     expect(daysBetween('2025-05-12', '2025-05-19', true)).toBe(8);

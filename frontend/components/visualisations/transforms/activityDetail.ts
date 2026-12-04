@@ -15,7 +15,6 @@
 // `localDateString` / `aggregateDailyAverages` (the one authority), never a
 // SQL date() bucket — see databases/dateHelpers.ts READ CONTRACT.
 
-import { convertStringToDate, localDateTimeString } from '@/databases/dateHelpers';
 import {
     aggregateDailyAverages,
     type InstantValueRow,
@@ -25,6 +24,9 @@ import {
     aggregateActivityCorrelation,
     MIN_SAMPLES
 } from './activityCorrelation';
+import { IconFamilyType } from '@/components/iconRegistry';
+import { localDateString, localDateTimeString } from '@/databases/dateHelpers';
+import { ActivityGroup } from '@/components/types';
 
 // Re-export so consumers can `bucketMoodHistogram` the activity's moods from one
 // import surface without reimplementing the distribution (the histogram uses the
@@ -155,8 +157,8 @@ export const classifyVariability = (
     if (vals.length < minSamples) {
         return {
             kind: 'insufficient',
-            headline: 'Not enough yet',
-            detail: `Log ${label} a few more times to see whether your mood on those days is steady or all over the place.`,
+            headline: 'Not enough entries',
+            detail: `Log ${label} a few more times or change the time period to see whether your mood on those days is steady or all over the place.`,
         };
     }
 
@@ -215,8 +217,16 @@ export type ActivityMoodImpact = {
     withoutAvg: number | null;
     /** withAvg − withoutAvg (null unless both sides exist). */
     delta: number | null;
+    /** Weighted sample size (fractional under carryover): the gate's input. */
     withCount: number;
     withoutCount: number;
+    /**
+     * Whole local days inside the window on which this activity was LOGGED.
+     * What the copy says ("logged Run on 2 days"); withCount is weighted.
+     */
+    withDays: number;
+    /** Entries inside the window on which this activity was LOGGED (the per-entry copy). */
+    withEntries: number;
     /** Both sides have ≥ minSamples days — enough to state the comparison. */
     isMeaningful: boolean;
 };
@@ -224,19 +234,35 @@ export type ActivityMoodImpact = {
 /**
  * Compare mood on this activity's vs otherwise.
  *
- * `allEntries` = every entry (raw {date, mood}); `activityEntries` = the subset
- * that logged this activity. If perEntry is false, both are day-keyed via
- * localDateString; we average the per-day averages (so a day with many entries
- * counts once, matching activityCorrelation). "without" days are the local days
- * present in the data that this activity was NOT on.
+ * `allEntries` = every entry. Impact comes from `aggregateActivityCorrelation`: by default
+ * on daily averages (day-keyed via localDateString), or on single entries when `perEntry`.
  */
+const loggedDaysAndEntries = (
+    activityId: number | null,
+    rows: ActivityCorrelationRawRow[],
+    windowStart: string | undefined,
+): { days: number; entries: number } => {
+    const lowerMs = windowStart ? new Date(windowStart).getTime() : Number.NEGATIVE_INFINITY;
+    const days = new Set<string>();
+    const entries = new Set<number>();
+    for (const r of rows ?? []) {
+        if (!r || r.activity_id == null || r.activity_id != activityId) continue;
+        if (typeof r.date !== 'string') continue;
+        const t = new Date(r.date).getTime();
+        if (Number.isNaN(t) || t < lowerMs) continue; // invalid, or carryover lookback only
+        days.add(localDateString(r.date));
+        entries.add(r.entry_id);
+    }
+    return { days: days.size, entries: entries.size };
+};
+
 export const activityMoodImpact = (
-    activityId: number,
+    activityId: number | null,
     allEntries: ActivityCorrelationRawRow[],
     minSamples: number = MIN_SAMPLES,
-    perEntry: boolean = false,
     carryover: boolean = false,
     windowStart: string | undefined = undefined,
+    perEntry: boolean = false,
 ): ActivityMoodImpact => {
     const filteredEntries = (allEntries ?? [])
         .filter(Boolean)
@@ -249,10 +275,11 @@ export const activityMoodImpact = (
         return {
             withAvg: null, withoutAvg: null,
             delta: null,  isMeaningful: false,
-            withCount: 0, withoutCount: 0,
+            withCount: 0, withoutCount: 0, withDays: 0, withEntries: 0,
         };
 
     const corr = correlations[0];
+    const logged = loggedDaysAndEntries(activityId, allEntries, windowStart);
     const withAvg = corr.avg_with !== null ? round1(corr.avg_with) : null;
     const withoutAvg = corr.avg_without !== null ? round1(corr.avg_without) : null;
     const delta = withAvg !== null && withoutAvg !== null
@@ -265,32 +292,32 @@ export const activityMoodImpact = (
         delta,
         withCount: corr.count_with,
         withoutCount: corr.count_without,
+        withDays: logged.days,
+        withEntries: logged.entries,
         isMeaningful: meaningful,
     };
 };
 
 // ---------------------------------------------------------------------------
-// Optional trend: if perEntry is false, per-local-day averages for this activity
-// are returned, oldest→newest. Otherwise just does conversion  from InstantValueRow[]
-// to ActivityTrendPoint[].
+// Optional trend: per-local-day averages for this activity (or each entry when
+// perEntry), oldest→newest.
+// A thin adapter over the one day-keying authority (aggregateDailyAverages).
 // ---------------------------------------------------------------------------
 
 export type ActivityTrendPoint = { day: string; avg: number };
 
 export const moodTrendForActivity = (
-    rows: InstantValueRow[], perEntry: boolean = false
-): ActivityTrendPoint[] =>
-    !perEntry
-        // With per entry off, aggregate entries to daily averages
-        ? aggregateDailyAverages(rows).map((d) => ({ day: d.day, avg: d.avg }))
-        // Otherwise skip the entries with invalid dates, convert date to
-        // localDateTimeString, use the entry's mood as "avg" and finally
-        // sort the entries based on the date.
-        : (rows ?? [])
-                .filter((d) => d && typeof d.date === 'string' &&
-                       !Number.isNaN(convertStringToDate(d.date).getTime()))
-                .map((d) => ({ day: localDateTimeString(d.date), avg: d.mood }))
-                .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+    rows: InstantValueRow[],
+    perEntry: boolean = false,
+): ActivityTrendPoint[] => {
+    // Default: per-local-day averages.
+    if (!perEntry) return aggregateDailyAverages(rows).map((d) => ({ day: d.day, avg: d.avg }));
+    // Per entry: each entry's own mood, oldest to newest (invalid dates skipped).
+    return (rows ?? [])
+        .filter((d) => d && typeof d.date === 'string' && !Number.isNaN(new Date(d.date).getTime()))
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+        .map((d) => ({ day: localDateTimeString(d.date), avg: d.mood }));
+};
 
 /**
  * Map trend values to sparkline pixel coordinates. Pure path math (per the
@@ -322,9 +349,11 @@ export const sparklinePoints = (
 
 export type CoOccurringRow = {
     id: number;
+    group_id: number;
     name: string;
-    icon_family: string;
     icon_name: string;
+    icon_family: IconFamilyType;
+    position: number;
     n: number;
 };
 
@@ -343,10 +372,11 @@ export const topCoOccurring = (
 // count, sorted most-logged first, and a pure case-insensitive name filter.
 // ---------------------------------------------------------------------------
 
-export type ActivityWithCount<T> = T & { entryCount: number };
+export type ActivityWithCount<T> = T & { entryCount: number, group: string | undefined };
 
-export const withEntryCounts = <T extends { id: number; name: string }>(
+export const withEntryCounts = <T extends { id: number; name: string, group_id: number }>(
     activities: T[],
+    groups: ActivityGroup[],
     countRows: { activity_id: number; n: number }[],
 ): ActivityWithCount<T>[] => {
     const counts = new Map<number, number>();
@@ -355,22 +385,25 @@ export const withEntryCounts = <T extends { id: number; name: string }>(
             counts.set(r.activity_id, typeof r.n === 'number' ? r.n : 0);
         }
     }
+
+    const groupMap = new Map(groups.map((g) => [g.id, g.name]));
     return (activities ?? [])
-        .map((a) => ({ ...a, entryCount: counts.get(a.id) ?? 0 }))
+        .map((a) => ({ ...a, group: groupMap.get(a.group_id), entryCount: counts.get(a.id) ?? 0 }))
         .sort(
             (a, b) =>
                 b.entryCount - a.entryCount || a.name.localeCompare(b.name),
         );
 };
 
-export const filterActivitiesByQuery = <T extends { name: string }>(
+export const filterActivitiesByQuery = <T extends { name: string, group: string | undefined }>(
     activities: T[],
     query: string,
 ): T[] => {
     const q = (query ?? '').trim().toLowerCase();
     if (!q) return activities ?? [];
     return (activities ?? []).filter(
-        (a) => typeof a?.name === 'string' && a.name.toLowerCase().includes(q),
+        (a) => typeof a?.name === 'string' && a.name.toLowerCase().includes(q) ||
+               typeof a?.group === 'string' && a.group.toLowerCase().includes(q)
     );
 };
 
@@ -391,7 +424,7 @@ export const DEFAULT_ACTIVITY_BROWSE_CAP = 10;
  * `all` is assumed pre-ranked; this helper never re-sorts. Total on nullish
  * input (never throws).
  */
-export const visibleActivities = <T extends { name: string }>(
+export const visibleActivities = <T extends { name: string, group: string | undefined }>(
     all: T[],
     {
         query,
