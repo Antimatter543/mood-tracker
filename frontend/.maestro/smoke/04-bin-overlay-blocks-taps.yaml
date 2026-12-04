@@ -58,7 +58,7 @@ appId: com.raeduslabs.soulsyncapp
     id: bin-close
 # Still on the Timeline (a leaked tap would have switched to Home), and the
 # restored entry is back in the list.
-- assertNotVisible: "Good (morning|afternoon|evening)"
+- assertNotVisible: "Good (morning|afternoon|evening|night)"
 - assertVisible:
     id: timeline-open-bin
 - assertVisible: "smoke-bin"

@@ -14,7 +14,7 @@ appId: com.raeduslabs.soulsyncapp
     optional: true
 
 - assertVisible:
-    text: "Good (morning|afternoon|evening)"
+    text: "Good (morning|afternoon|evening|night)"
 - takeScreenshot: ss-home
 
 # ─── Statistics (tab 2) ──────────────────────────────────────────────────────

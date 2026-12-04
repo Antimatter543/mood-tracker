@@ -30,6 +30,7 @@ import {
 import { SETTINGS_REGISTRY } from '@/databases/settings';
 import { TAB_BUTTON_TEST_IDS } from '@/lib/tabTestIds';
 import { isSeedLink, parseSeedLink } from '@/lib/qa/seedLink';
+import { greetingForHour } from '@/lib/greeting';
 
 /** The ONE source of the package name: app.json. Never hand-typed here. */
 const APP_ID: string = JSON.parse(readSource('app.json')).expo.android.package;
@@ -264,6 +265,24 @@ describe('Maestro flows (.maestro/)', () => {
             const options: string[] = SETTINGS_REGISTRY.theme.options.map(o => o.value);
             expect(themes.filter(t => !options.includes(t))).toEqual([]);
         });
+    });
+
+    it('every greeting pattern in a flow matches every greeting Home can show (#58)', () => {
+        // launch.yaml waits on the greeting BEFORE the seed freezes the clock, so a
+        // pattern that misses one (it once lacked "Good night") hangs every run
+        // that starts in that part of the day. Maestro text is a full-match regex.
+        const greetings = [...new Set(Array.from({ length: 24 }, (_, h) => greetingForHour(h)))];
+        const misses: string[] = [];
+        let patterns = 0;
+        for (const rel of FLOWS) {
+            for (const [, pat] of readSource(rel).matchAll(/"(Good \([^"]*\))"/g)) {
+                patterns++;
+                const re = new RegExp(`^(?:${pat})$`);
+                for (const g of greetings) if (!re.test(g)) misses.push(`${rel}: ${pat} misses "${g}"`);
+            }
+        }
+        expect(patterns).toBeGreaterThan(0);
+        expect(misses).toEqual([]);
     });
 
     it('every tab route carries its tab-* testID in the tab layout', () => {
