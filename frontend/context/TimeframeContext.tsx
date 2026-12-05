@@ -12,6 +12,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { useDateFormat } from '@/hooks/useDateFormat';
 import { DEFAULT_DATE_FORMAT } from '@/lib/dateFormat';
+import { useSettings } from '@/context/SettingsContext';
 import { EARLIEST_ENTRY_DATE } from '@/components/visualisations/queries';
 import { localDateString } from '@/components/visualisations/transforms/dateHelpers';
 import {
@@ -142,10 +143,11 @@ interface TimeframeContextType {
   timeframeDescription: string;
 }
 
-// All Time, because the period is shared app-wide: Insights, the activity page
-// and the explorer showed all of a user's data before the period existed, and
-// someone who stopped logging for a few weeks should open them to their own
-// history, not to "No entries for <last month>". Picking a length narrows it.
+// All Time as the fallback (the "Default Time Period" setting defaults to alltime),
+// because the period is shared app-wide: Insights, the activity page and the explorer
+// showed all of a user's data before the period existed, and someone who stopped
+// logging for a few weeks should open them to their own history, not to "No entries
+// for <last month>". Picking a length narrows it.
 const DEFAULT_TIMEFRAME: Timeframe = 'alltime';
 
 const TimeframeContext = createContext<TimeframeContextType>({
@@ -179,10 +181,14 @@ export const TimeframeProvider: React.FC<{ children: ReactNode }> = ({ children 
   // render the finished string) can never disagree about the format — and
   // handed down as a parameter, never a hook, once it reaches the transform.
   const { pref: dateFormatPref } = useDateFormat();
-  // The PILL the user picked. Stays put while a custom range is active so
+  const { settings } = useSettings();
+  // The PILL the user picked. Opens on the "Default Time Period" setting
+  // (registry default 'alltime'); stays put while a custom range is active so
   // clearing the range returns them to the preset they were on, and so the
   // paging bounds below never have to reason about a custom window.
-  const [presetTimeframe, setPresetTimeframe] = useState<Timeframe>(DEFAULT_TIMEFRAME);
+  const [presetTimeframe, setPresetTimeframe] = useState<Timeframe>(
+    settings.default_timeframe ?? DEFAULT_TIMEFRAME,
+  );
   const [offset, setOffset] = useState(0);
   const [earliestEntryDay, setEarliestEntryDay] = useState<string | null>(null);
   // Non-null = custom mode. Only ever set through `normaliseCustomRange`, so an
@@ -226,6 +232,14 @@ export const TimeframeProvider: React.FC<{ children: ReactNode }> = ({ children 
     // Tapping a pill is an unambiguous "show me this preset instead".
     setCustomRangeState(null);
   }, []);
+
+  // The "Default Time Period" setting: applied once when settings finish
+  // loading (the initial state already matches the registry default, so this
+  // is a no-op until then) and again whenever the user changes the setting.
+  const defaultTimeframe = settings.default_timeframe ?? DEFAULT_TIMEFRAME;
+  useEffect(() => {
+    setTimeframe(defaultTimeframe);
+  }, [defaultTimeframe, setTimeframe]);
 
   const setCustomRange = useCallback(
     (startDay: string, endDay: string) => {

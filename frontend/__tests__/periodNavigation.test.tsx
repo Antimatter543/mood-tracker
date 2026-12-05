@@ -54,6 +54,14 @@ jest.mock('expo-router', () => {
 
 jest.mock('@/context/dataRefreshStore', () => ({ useDataVersion: () => 0 }));
 
+// The "Default Time Period" setting. Tests can change it and re-render; defaults
+// to 'alltime' (the registry default), so every existing test in this file keeps
+// its current behaviour.
+const mockSettings: { default_timeframe: Timeframe } = { default_timeframe: 'alltime' };
+jest.mock('@/context/SettingsContext', () => ({
+    useSettings: () => ({ settings: mockSettings, updateSetting: async () => {} }),
+}));
+
 // The header label opens the custom-range picker, which renders a real month grid
 // through the overlay host. Neither is under test here (see SCOPE above), and
 // stubbing it keeps this suite free of an OverlayProvider + calendar mock.
@@ -137,6 +145,59 @@ describe('the default period', () => {
         expect(view.getByTestId('probe-sql')).toHaveTextContent(
             '1970-01-01T00:00:00.000Z|2026-08-29T13:59:59.999Z',
         );
+    });
+});
+
+describe('the "Default Time Period" setting', () => {
+    beforeEach(() => {
+        mockSettings.default_timeframe = 'alltime';
+    });
+
+    it('opens on the configured default instead of always All Time', async () => {
+        mockSettings.default_timeframe = 'month';
+        earliestEntryIso = '2024-01-01T00:00:00.000Z';
+        const view = await render(
+            <TimeframeProvider>
+                <PeriodNavigator />
+                <Probe />
+            </TimeframeProvider>,
+        );
+        await waitFor(() => expect(mockDb.getFirstAsync).toHaveBeenCalled());
+        await act(async () => {});
+
+        // Month = 30 days ending today (2026-08-29): Jul 31 – Aug 29.
+        expect(view.getByTestId('period-nav-label-text')).toHaveTextContent('Jul 31 – Aug 29');
+        expect(view.getByTestId('probe-window')).toHaveTextContent('2026-07-31..2026-08-29');
+    });
+
+    it('applies the changed setting: present period, no custom range', async () => {
+        earliestEntryIso = '2024-01-01T00:00:00.000Z';
+        const view = await render(
+            <TimeframeProvider>
+                <PeriodNavigator />
+                <Probe />
+            </TimeframeProvider>,
+        );
+        await waitFor(() => expect(mockDb.getFirstAsync).toHaveBeenCalled());
+        await act(async () => {});
+        // User pages back, then the setting changes to 'year'.
+        await press(view, 'set-month');
+        await press(view, 'period-nav-back');
+        expect(view.getByTestId('probe-offset')).toHaveTextContent('-1');
+
+        mockSettings.default_timeframe = 'year';
+        await act(async () => {
+            await view.rerender(
+                <TimeframeProvider>
+                    <PeriodNavigator />
+                    <Probe />
+                </TimeframeProvider>,
+            );
+        });
+
+        // Year = 365 days ending today (2026-08-29 → start 2025-08-30), offset 0.
+        expect(view.getByTestId('probe-window')).toHaveTextContent('2025-08-30..2026-08-29');
+        expect(view.getByTestId('probe-offset')).toHaveTextContent('0');
     });
 });
 
