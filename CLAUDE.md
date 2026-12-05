@@ -53,7 +53,7 @@ removed from `release.sh` the same day — git history has it if ever needed.)
     CI then: `npm ci` -> `npx expo prebuild --platform android` (CNG; applies `withReleaseAbis` arm-only +
     R8/shrink) -> `gradlew assembleRelease` signed via `-Pandroid.injected.signing.*` from the repo-secret
     keystore -> renames to `SoulSync-<version>.apk` -> creates the GitHub Release (idempotent:
-    `gh release view||create` then `upload --clobber`). Watch: `gh run watch <id> -R Antimatter543/mood-tracker`.
+    `gh release view||create` then `upload --clobber`). Watch: `ASTRA_GH_WATCH_CAP=590 ~/bin/astra-gh-run-watch <id> -R Antimatter543/mood-tracker` (Bash timeout 600000; exit 124 = still running, re-issue; exit 1 prints the failed step).
   - ***`npm run check` also runs `expo lint`, which has ONE pre-existing non-blocking error**
     (`'__dirname' is not defined` in the Node build script `scripts/bump-version.js` — eslint-config-expo 8
     doesn't treat `scripts/*.js` as node env). `release.sh` gates on `tsc + jest` ONLY, so it does not block a
