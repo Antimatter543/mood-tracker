@@ -19,6 +19,7 @@ export type ThemeColors = {
     text: string;
     textSecondary: string;
     border: string;
+    grid: string;
     accent: string;
     accentDark: string;
     /** ~10% opacity tint of accent for card tinted backgrounds / pills. */
@@ -66,6 +67,7 @@ const darkColors: ThemeColors = {
     text: '#FFFFFF',
     textSecondary: 'rgba(211,212,213, 1)',
     border: 'rgba(255, 255, 255, 0.1)',
+    grid: 'rgba(255, 255, 255, 0.4)',
     accent: '#4CAF50',
     accentDark: '#3d8b40',
     accentLight: 'rgba(76, 175, 80, 0.10)',
@@ -86,6 +88,7 @@ const lightColors: ThemeColors = {
     text: '#000000',
     textSecondary: 'rgba(0, 0, 0, 0.6)',
     border: 'rgba(0, 0, 0, 0.1)',
+    grid: 'rgba(0, 0, 0, 0.4)',
     accent: '#4CAF50',
     accentDark: '#3d8b40',
     accentLight: 'rgba(76, 175, 80, 0.08)',
@@ -107,6 +110,7 @@ const cherryColors: ThemeColors = {
     text: '#3D1F28',
     textSecondary: 'rgba(61, 31, 40, 0.7)',
     border: 'rgba(199, 82, 124, 0.15)',
+    grid: 'rgba(199, 82, 124, 0.4)',
     accent: '#C7527C',
     accentDark: '#A83D64',
     accentLight: 'rgba(199, 82, 124, 0.10)',
@@ -128,6 +132,7 @@ const midnightColors: ThemeColors = {
     text: '#E0E7FF',
     textSecondary: 'rgba(224, 231, 255, 0.7)',
     border: 'rgba(100, 149, 237, 0.25)',
+    grid: 'rgba(100, 149, 237, 0.4)',
     accent: '#6495ED',
     accentDark: '#4169E1',
     accentLight: 'rgba(100, 149, 237, 0.12)',
@@ -152,6 +157,7 @@ const forestColors: ThemeColors = {
     // __tests__/timelineContrast.test.ts, 2026-09-28). 0.78 = 4.87 / 5.19.
     textSecondary: 'rgba(45, 74, 30, 0.78)',
     border: 'rgba(85, 145, 55, 0.2)',
+    grid: 'rgba(85, 145, 55, 0.4)',
     accent: '#558B2F',
     accentDark: '#3E7A1E',
     accentLight: 'rgba(85, 139, 47, 0.10)',

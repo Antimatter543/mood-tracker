@@ -11,22 +11,23 @@
 // so all five themes (dark/light/cherry/midnight/forest) stay consistent for
 // free — there is no hardcoded green here.
 
-import { parseHexColor } from '@/components/visualisations/chartUtils';
+import { alphaBlend, parseColor } from '../visualisations/chartUtils';
 
 /** Min/max alpha of the accent ramp. Mirrors the heatmap's 0.2..1.0. */
 export const MOOD_COLOR_MIN_ALPHA = 0.2;
 export const MOOD_COLOR_MAX_ALPHA = 1.0;
 
-/** Fallback RGB if the accent isn't a parseable hex (e.g. an rgba() accent). */
-const ACCENT_FALLBACK = { r: 76, g: 175, b: 80 }; // the default green accent
+/** Fallback RGBA if the accent color isn't a parseable. */
+const ACCENT_FALLBACK = { r: 76, g: 175, b: 80, a: 255 }; // the default green accent
 
 /**
- * The active accent as an `{r,g,b}` triple, with the shared fallback for a
- * non-hex accent. Exported so the chart gradient builder tints from the SAME
- * rgb (and the same fallback) this ramp does, one accent authority, not two.
+ * The active accent as an `{a,r,g,b}` quad, with the shared fallback for a
+ * non-parseable accent. Exported so the chart gradient builder tints from the
+ * SAME rgb (and the same fallback) this ramp does, one accent authority, not two.
  */
-export const moodAccentRgb = (accent: string): { r: number; g: number; b: number } =>
-    parseHexColor(accent) ?? ACCENT_FALLBACK;
+export const moodAccentRgb = (accent: string): { r: number, g: number, b: number, a: number } => {
+    return parseColor(accent) ?? ACCENT_FALLBACK;
+}
 
 /**
  * The ramp's ALPHA for a mood, `MIN_ALPHA + (clamp(mood,0,10)/10) * span`.
@@ -48,6 +49,21 @@ export const moodAlpha = (mood: number): number => {
 };
 
 /**
+ * Alpha value for a mood, linearly interpolated and mirrored around mood of 5,
+ * so that values closer to 5 get `minAlpha` and values 0 and 10 get `maxAlpha`.
+ */
+export const mirroredMoodAlpha = (mood: number, minAlpha: number=MOOD_COLOR_MIN_ALPHA,
+            maxAlpha: number=MOOD_COLOR_MAX_ALPHA): number => {
+    if (!Number.isFinite(mood)) return minAlpha;
+
+    const clamped = Math.min(10, Math.max(0, mood));
+    const fromCenter = Math.abs(clamped - 5) / 5; // 0..1
+    const alpha = minAlpha + fromCenter * (maxAlpha - minAlpha);
+    // Round to 3dp so the output is stable/snapshot-friendly.
+    return Math.round(alpha * 1000) / 1000;
+};
+
+/**
  * Map a mood (0..10) to an accent-tinted rgba string.
  *
  * - `mood === null` (or non-finite) -> the supplied `emptyColor` (a muted
@@ -55,8 +71,7 @@ export const moodAlpha = (mood: number): number => {
  * - Otherwise: `rgba(accent, 0.2 + (clamp(mood,0,10)/10) * 0.8)`.
  *
  * @param mood        mood value, or null for "no data".
- * @param accent      the active theme accent (hex like `#4CAF50`; rgba falls
- *                    back to the default green RGB for the tint).
+ * @param accent      the active theme accent as CSS color definition.
  * @param emptyColor  color to return when `mood` is null/non-finite. Defaults
  *                    to fully-transparent so callers that don't pass one get a
  *                    no-op rather than a surprise color.
@@ -65,11 +80,67 @@ export const moodColor = (
     mood: number | null | undefined,
     accent: string,
     emptyColor = 'transparent',
+    withAlpha = false,
 ): string => {
     if (mood === null || mood === undefined || !Number.isFinite(mood)) {
         return emptyColor;
     }
 
     const rgb = moodAccentRgb(accent);
-    return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${moodAlpha(mood)})`;
+    const alpha = (withAlpha ? (rgb.a / 255) : 1) * moodAlpha(mood);
+    return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
 };
+
+/**
+ * Bar chart bar color for a mood. Uses `moodColor` but alpha-blends the color with
+ * the chart `background` color so the bar is fully opaque to fill over the gridlines,
+ * while taking the mood value alpha into account.
+ */
+export const moodBarColor = (
+    mood: number | null | undefined,
+    accent: string, emptyColor = 'transparent',
+    background: string, withAlpha = true,
+): string => {
+    const color = moodColor(mood, accent, emptyColor, withAlpha);
+    return alphaBlend(color, background);
+};
+
+/**
+ * Map a mood (0..10) to an tinted rgba string, where the accent color (`highColor`)
+ * is used for higher moods (> 4) and the low color (`lowColor`) is used for lower
+ * moods (<= 4). Alpha channel is also mirrored around mood of 5, so that values
+ * closer to 5 get `minAlpha` and values 0 and 10 get `maxAlpha`.
+ *
+ * @param mood        mood value, or null for "no data".
+ * @param highColor   the active theme accent as CSS color definition, used for moods > 4.
+ * @param lowColor    the low mood color as CSS color definition, used for moods <= 4.
+ * @param emptyColor  color to return when `mood` is null/non-finite. Defaults
+ *                    to fully-transparent so callers that don't pass one get a
+ *                    no-op rather than a surprise color.
+ * @param withAlpha   whether to include the alpha from the `highColor` or `lowColor`; 
+ *                    false, the alpha is determined only by the mood value.
+ */
+export const mirroredMoodColor = (
+    mood: number | null | undefined,
+    highColor: string, lowColor: string,
+    emptyColor = 'transparent',
+    minAlpha = MOOD_COLOR_MIN_ALPHA,
+    maxAlpha = MOOD_COLOR_MAX_ALPHA,
+    withAlpha = false,
+): string => {
+    if (mood === null || mood === undefined || !Number.isFinite(mood)) {
+        return emptyColor;
+    }
+
+    const rgb = mood > 4 ? moodAccentRgb(highColor) : moodAccentRgb(lowColor);
+    const alpha = (withAlpha ? (rgb.a / 255) : 1) * mirroredMoodAlpha(mood, minAlpha, maxAlpha);
+    return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+};
+
+/**
+ * Color to be used for low moods (<= 4) across charts: gridlines, low bands,
+ * negative deltas, low dots. Low part of the mood coloring as low moods read
+ * as "bad" in red, high moods as the accent theme's accent color (or green)
+ * The color is dark/light theme aware.
+ */
+export const lowMoodColor = (isDark: boolean): string => (isDark ? '#FF8A80' : '#E57373');
