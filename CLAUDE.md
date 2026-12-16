@@ -184,7 +184,9 @@ relied on to build locally anyway. For fast JS-only iteration use **Expo Go** (s
 no dev-client/`eas update` wiring for this app.
 
 APK is optimized: `eas.json` preview profile = **arm-only ABIs** (via `plugins/withReleaseAbis.js`,
-drops x86/x86_64 emulator libs) **+ R8 minify + resource shrink** (`expo-build-properties`). ~45MB, not ~98MB.
+drops x86/x86_64 emulator libs) **+ R8 minify + resource shrink** (`expo-build-properties`) **+ R8 optimization**
+(`plugins/withR8Optimization.js`: the template's proguard-android.txt carries `-dontoptimize`; Play's DEX rule needs it
+on, and `release-apk.yml` asserts it from the AAB's r8.json). ~45MB, not ~98MB.
 
 ## On-device QA (the only reliable way to verify UI on this app)
 - Pixel 3 via adb-tls (`adb devices` for the current adb-tls address, the port rotates), app `com.raeduslabs.soulsyncapp`, **unlock with ~/bin/astra-pixel-unlock.sh (holds the PIN; private, never commit it)**.
