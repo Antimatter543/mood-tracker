@@ -9,16 +9,15 @@ import {
     type DimensionValue,
 } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
-import { Svg, Polyline } from 'react-native-svg';
+import { Svg, Polyline, Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
-
 import { ThemeColors, useThemeColors } from '@/styles/global';
 import { useDataRefresh } from '@/hooks/useDataRefresh';
 import { Card } from '@/components/Card';
 import { ActivityIcon } from '@/components/activityIcon';
 import { Activity, ActivityGroup } from '@/components/types';
-import { moodColor } from '@/components/timeline/moodColor';
+import { moodColor, lowMoodColor, mirroredMoodColor, moodBarColor } from '@/components/timeline/moodColor';
 import PeriodSwipe from '@/components/PeriodSwipe';
 import {
     ENTRIES_FOR_ACTIVITY_IN_RANGE,
@@ -49,6 +48,7 @@ type FeatherName = React.ComponentProps<typeof Feather>['name'];
 /** Minimum distinct logged days before the optional trend sparkline is worth it. */
 const MIN_TREND_DAYS = 6;
 const SPARK_HEIGHT = 96;
+const SPARK_PADDING = 2;
 const HISTOGRAM_HEIGHT = 132;
 
 type DetailData = {
@@ -85,7 +85,7 @@ export const ActivityInsightsDetail: React.FC<{
     onClose: () => void;
 }> = ({ activity, onClose }) => {
     const colors = useThemeColors();
-    const styles = useMemo(() => makeStyles(colors), [colors]);
+    const styles = useThemedStyles(colors);
     const insets = useSafeAreaInsets();
     const db = useSQLiteContext();
     const [data, setData] = useState<DetailData | null>(null);
@@ -272,9 +272,7 @@ export const ActivityInsightsDetail: React.FC<{
     const imp = model.impact;
     const varColor =
         v.kind === 'consistent_low'
-            ? colors.isDark
-                ? '#FF8A80'
-                : '#E57373'
+            ? lowMoodColor(colors.isDark)
             : v.kind === 'insufficient'
               ? colors.textSecondary
               : colors.accent;
@@ -374,14 +372,14 @@ export const ActivityInsightsDetail: React.FC<{
                                     <CompareBar
                                         label="With"
                                         value={imp.withAvg}
-                                        fill={colors.accent}
+                                        fill={moodColor(imp.withAvg + 0.5, colors.accent, colors.overlays.tag)}
                                         styles={styles}
                                         colors={colors}
                                     />
                                     <CompareBar
                                         label="Without"
                                         value={imp.withoutAvg}
-                                        fill={colors.textSecondary}
+                                        fill={moodColor(imp.withAvg + 0.5, colors.textSecondary, colors.overlays.tag)}
                                         styles={styles}
                                         colors={colors}
                                     />
@@ -452,6 +450,12 @@ export const ActivityInsightsDetail: React.FC<{
                                                         styles.bar,
                                                         {
                                                             height: getBarHeight(count),
+                                                            backgroundColor: moodBarColor(
+                                                                index + 0.5,
+                                                                colors.accent,
+                                                                colors.overlays.tag,
+                                                                colors.cardBackground
+                                                            ),
                                                         }
                                                     ]}
                                                 />
@@ -539,8 +543,7 @@ export const ActivityInsightsDetail: React.FC<{
     );
 };
 
-const varColorForNegative = (colors: ThemeColors): string =>
-    colors.isDark ? '#FF8A80' : '#E57373';
+const varColorForNegative = (colors: ThemeColors): string => lowMoodColor(colors.isDark);
 
 /** A single labelled proportional bar (value on the 0–10 mood scale). */
 const CompareBar: React.FC<{
@@ -570,8 +573,14 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
     color,
     styles,
 }) => {
+    const colors = useThemeColors();
+    const negativeColor = lowMoodColor(colors.isDark);
     const [width, setWidth] = useState(0);
-    const points = sparklinePoints(values, width, SPARK_HEIGHT);
+    const points = sparklinePoints(values, width, SPARK_HEIGHT, SPARK_PADDING);
+    const grid = [0, 2, 4, 6, 8, 10].map((value) => {
+        const h = SPARK_HEIGHT - 2 * SPARK_PADDING;
+        return {y: Math.round((h - value * h / 10) * 10) / 10 + SPARK_PADDING, label: value.toString()}
+    });
     const pointsStr = points.map((p) => `${p.x},${p.y}`).join(' ');
     return (
         <View
@@ -584,6 +593,21 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
         >
             {width > 0 && points.length > 1 && (
                 <Svg width={width} height={SPARK_HEIGHT}>
+                    {grid.map((g) => (
+                        <React.Fragment key={`grid-${g.label}`}>
+                            <Line
+                                accessibilityLabel={g.label}
+                                x1={0}
+                                y1={g.y}
+                                x2={width}
+                                y2={g.y}
+                                stroke={mirroredMoodColor(Number.parseInt(g.label),
+                                            colors.accent, negativeColor, colors.grid,
+                                            0.3, 0.7, true)}
+                                strokeWidth={1.3}
+                            />
+                        </React.Fragment>
+                    ))}
                     <Polyline
                         points={pointsStr}
                         fill="none"
@@ -598,9 +622,9 @@ const Sparkline: React.FC<{ values: number[]; color: string; styles: Styles }> =
     );
 };
 
-type Styles = ReturnType<typeof makeStyles>;
+type Styles = ReturnType<typeof useThemedStyles>;
 
-const makeStyles = (colors: ThemeColors) =>
+const useThemedStyles = (colors: ThemeColors) => useMemo(() =>
     StyleSheet.create({
         screen: {
             flex: 1,
@@ -793,7 +817,8 @@ const makeStyles = (colors: ThemeColors) =>
             left: 0,
             right: 0,
             height: 1,
-            backgroundColor: colors.overlays.tag,
+            backgroundColor: colors.grid,
+            opacity: 0.8,
         },
         barsContainer: {
             flex: 1,
@@ -816,7 +841,7 @@ const makeStyles = (colors: ThemeColors) =>
         freqLabel: {
             position: 'absolute',
             top: -20,
-            color: colors.textSecondary,
+            color: colors.text,
             fontSize: 10,
         },
         xAxisContainer: {
@@ -914,6 +939,6 @@ const makeStyles = (colors: ThemeColors) =>
             color: colors.textSecondary,
             textAlign: 'center',
         },
-    });
+    }), [colors]);
 
 export default ActivityInsightsDetail;

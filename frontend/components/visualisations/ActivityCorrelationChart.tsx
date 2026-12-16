@@ -23,6 +23,7 @@ import {
   type ActivityCorrelationResult,
 } from './transforms/activityCorrelation';
 import { Feather } from '@expo/vector-icons';
+import { moodColor, lowMoodColor } from '../timeline/moodColor';
 
 const BAR_HEIGHT = 12;
 const MAX_MOOD = 10;
@@ -120,7 +121,7 @@ const CorrelationRow = ({
                 width={Math.max(0, item.avg_with / MAX_MOOD * 100) + '%'}
                 height={BAR_HEIGHT}
                 rx={BAR_HEIGHT / 2}
-                fill={positiveColor}
+                fill={moodColor(item.avg_with + 0.5, colors.accent, colors.overlays.tag)}
               />
             </Svg>
           </View>
@@ -145,7 +146,7 @@ const CorrelationRow = ({
                 width={Math.max(0, item.avg_without / MAX_MOOD * 100) + '%'}
                 height={BAR_HEIGHT}
                 rx={BAR_HEIGHT / 2}
-                fill={colors.textSecondary}
+                fill={moodColor(item.avg_without + 0.5, colors.textSecondary, colors.overlays.tag)}
               />
             </Svg>
           </View>
@@ -270,7 +271,7 @@ const ActivityCorrelationChart = ({ onOpenActivity }: { onOpenActivity: (activit
   }
 
   const positiveColor = colors.accent;
-  const negativeColor = colors.isDark ? '#FF8A80' : '#E57373';
+  const negativeColor = lowMoodColor(colors.isDark);
 
   const renderRow = (item: ActivityCorrelationResult) => (
     <CorrelationRow

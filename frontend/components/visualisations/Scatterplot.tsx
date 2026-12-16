@@ -8,6 +8,7 @@ import InfoBubble from '../InfoBubble';
 import { MoodEntry } from '../types';
 import { bucketMoodHistogram, NUM_BUCKETS } from './transforms/scatter';
 import { useTimeframe } from '@/context/TimeframeContext';
+import { moodBarColor } from '../timeline/moodColor';
 
 const PLOT_HEIGHT = 200;
 
@@ -16,7 +17,7 @@ const MoodHistogram = () => {
     const db = useSQLiteContext();
     const { periodWindow } = useTimeframe();
     const [buckets, setBuckets] = useState(Array(NUM_BUCKETS).fill(0));
-    const [maxFrequency, setMaxFrequency] = useState(0);
+    const [maxFrequency, setMaxFrequency] = useState(5);
 
     const styles = useMemo(() => StyleSheet.create({
         title: {
@@ -61,7 +62,8 @@ const MoodHistogram = () => {
             left: 0,
             right: 0,
             height: 1,
-            backgroundColor: colors.overlays.tag,
+            backgroundColor: colors.grid,
+            opacity: 0.8,
         },
         barsContainer: {
             flex: 1,
@@ -84,7 +86,7 @@ const MoodHistogram = () => {
         freqLabel: {
             position: 'absolute',
             top: -20,
-            color: colors.textSecondary,
+            color: colors.text,
             fontSize: 10,
         },
         xAxisContainer: {
@@ -207,6 +209,12 @@ const MoodHistogram = () => {
                                             styles.bar,
                                             {
                                                 height: getBarHeight(count),
+                                                backgroundColor: moodBarColor(
+                                                    index + 0.5,
+                                                    colors.accent,
+                                                    colors.overlays.tag,
+                                                    colors.cardBackground
+                                                ),
                                             }
                                         ]}
                                     />
