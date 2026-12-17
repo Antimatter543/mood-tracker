@@ -304,6 +304,34 @@ jobs:
           echo "name=SoulSync-${{ steps.ver.outputs.version }}.aab" >> "$GITHUB_OUTPUT"
           ls -la "$DEST"
 
+      - name: Assert R8 optimized the Play AAB (Play DEX requirement)
+        # Play (answer/18852573, enforced 2027-02-15): an app with > 10 MB of DEX must
+        # reach >= 25% coverage on obfuscation, optimization AND shrinking. R8 writes its
+        # own report into the bundle, so read the ARTIFACT, never the gradle config. 2.21.1
+        # shipped isOptimizationsEnabled false (the Expo template's proguard-android.txt
+        # carries -dontoptimize; plugins/withR8Optimization.js swaps it). Any later
+        # -dontoptimize (a template change, a library consumer rule) turns this red here.
+        env:
+          AAB_PATH: ${{ steps.aab.outputs.path }}
+        run: |
+          ENTRY=BUNDLE-METADATA/com.android.tools/r8.json
+          R8_JSON="$RUNNER_TEMP/r8.json"
+          if ! unzip -p "$AAB_PATH" "$ENTRY" > "$R8_JSON" || [ ! -s "$R8_JSON" ]; then
+            echo "::error::R8 report r8.json is missing from the AAB, so R8 optimization cannot be proven on" >&2
+            exit 1
+          fi
+          # The R8 switches and coverage stats, for the run log. Not paths(scalars): that
+          # drops `false` leaves, the very value this step exists to show.
+          jq -r 'paths(type != "object" and type != "array") as $p
+            | select(($p[-1] | tostring) | test("^is(Optimizations|Obfuscation|Shrinking)Enabled$|Percentage$"))
+            | "\($p | map(tostring) | join(".")) = \(getpath($p))"' "$R8_JSON"
+          if ! jq -e '[.. | objects | select(has("isOptimizationsEnabled")) | .isOptimizationsEnabled]
+                | length > 0 and all' "$R8_JSON" > /dev/null; then
+            echo "::error::R8 optimization is OFF in the Play AAB (r8.json isOptimizationsEnabled is not true); Play rejects a > 10 MB DEX app below 25% optimization coverage" >&2
+            exit 1
+          fi
+          echo "OK: R8 optimization is ON in the Play AAB."
+
       - name: Assert Play AAB JS bundle matches the Health Connect knob
         # The other half of the artifact-level gate: the AAB's JS bundle must carry the
         # marker for the variant this lane was BUILT as, and must not be a copy of the

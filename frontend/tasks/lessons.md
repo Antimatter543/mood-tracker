@@ -1,5 +1,24 @@
 # SoulSync — Project Lessons
 
+## 2026-12-16: R8 ran with its optimizer OFF in every release (Play DEX requirement)
+
+Play (answer/18852573, enforced 2027-02-15) needs an app with > 10 MB of DEX to reach 25% coverage on
+obfuscation, optimization AND shrinking. The 2.21.1 AAB's own R8 report (`BUNDLE-METADATA/com.android.tools/r8.json`)
+said obfuscation and shrinking on, `isOptimizationsEnabled` false. Cause: the Expo SDK 56 template
+(`node_modules/expo/template.tgz`, `android/app/build.gradle` line 119) wires the release buildType to
+`getDefaultProguardFile("proguard-android.txt")`, and AGP's proguard-android.txt carries `-dontoptimize`. No
+node_modules consumer rule has `-dontoptimize`. `enableProguardInReleaseBuilds` only turns R8 ON; it says nothing
+about the optimizer, and `-dontoptimize` cannot be undone from proguard-rules.pro.
+
+- **Fix:** `plugins/withR8Optimization.js` swaps the file for `proguard-android-optimize.txt` at prebuild and
+  throws if the template stops naming a default ProGuard file it knows (silent loss = a Play rejection later).
+- **Proof is the artifact, not the config:** `release-apk.yml` step "Assert R8 optimized the Play AAB" reads
+  r8.json from the built AAB and goes red if optimization is off. `__tests__/r8OptimizationPlugin.test.ts`
+  runs the swap on the installed SDK's real template at the PR gate.
+- **Keep rules:** a `-keep` also blocks optimization of what it keeps, so everything reflection already needed
+  (kept for shrinking/obfuscation) is untouched. What optimization newly reaches is un-kept code: release-APK
+  device QA (lock, backup/restore, charts, export) before shipping it.
+
 ## 2026-12-04: Restore merged into the phone's data while its dialog said it replaced it
 
 `applyBackupData` upserted entries by the backup's ids (`INSERT OR REPLACE`), matched groups and activities by

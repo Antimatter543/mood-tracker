@@ -82,6 +82,10 @@ const REAL_FAILURE_SIGNATURES = [
   '::error::APK JS bundle is NOT',
   '::error::Play AAB JS bundle is NOT',
   '::error::Play AAB JS bundle is IDENTICAL',
+  // Our own R8 guard (Play DEX requirement): optimization off, or no R8 report to
+  // prove it on, is a config break that a re-run reproduces exactly.
+  '::error::R8 optimization is OFF',
+  '::error::R8 report r8.json is missing',
   // Artifact-location guards.
   'No release APK found',
   'No release AAB found',
