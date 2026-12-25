@@ -3,6 +3,16 @@
 All notable changes to SoulSync are documented here. Versions follow
 [semver](https://semver.org/); each release ships an APK on GitHub Releases.
 
+## [2.22.0] - 2026-12-25
+
+### Added
+- **Default Time Period:** a new setting chooses the period your charts open on: Week, Month, 3 Months, Year or All Time. It stays All Time unless you change it.
+
+### Changed
+- **Charts are easier to read:** Past 7 days on Home and the charts on an activity's page now have gridlines, and gridlines are clearer everywhere. Bars are coloured by mood.
+
+Thanks to makusuko!
+
 ## [2.21.2] - 2026-12-17
 
 ### Changed
