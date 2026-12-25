@@ -379,7 +379,7 @@ export const ActivityInsightsDetail: React.FC<{
                                     <CompareBar
                                         label="Without"
                                         value={imp.withoutAvg}
-                                        fill={moodColor(imp.withAvg + 0.5, colors.textSecondary, colors.overlays.tag)}
+                                        fill={moodColor(imp.withoutAvg + 0.5, colors.textSecondary, colors.overlays.tag)}
                                         styles={styles}
                                         colors={colors}
                                     />
@@ -560,7 +560,10 @@ const CompareBar: React.FC<{
                 {label}
             </Text>
             <View style={[styles.compareTrack, { backgroundColor: colors.overlays.tag }]}>
-                <View style={[styles.compareFill, { width: pct, backgroundColor: fill }]} />
+                <View
+                    testID={`compare-fill-${label.toLowerCase()}`}
+                    style={[styles.compareFill, { width: pct, backgroundColor: fill }]}
+                />
             </View>
             <Text style={styles.compareValue}>{value.toFixed(1)}</Text>
         </View>

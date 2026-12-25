@@ -21,7 +21,7 @@ import React from 'react';
 import { Alert, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { CO_OCCURRING_ACTIVITIES_IN_RANGE, ENTRIES_FOR_ACTIVITY_IN_RANGE } from '@/components/visualisations/queries';
+import { ACTIVITY_CORRELATION, CO_OCCURRING_ACTIVITIES_IN_RANGE, ENTRIES_FOR_ACTIVITY_IN_RANGE } from '@/components/visualisations/queries';
 import type { Activity, ActivityGroup } from '@/components/types';
 import { freezeNow } from '@/testing/clock';
 import { makeDb, resetWriteLayer, type MockDb } from '@/testing/fakeDb';
@@ -80,6 +80,9 @@ import { computePeriodWindow, formatPeriodLabel, PeriodWindow } from '@/componen
 import { localDateString } from '@/databases/dateHelpers';
 import { FIXED_DAY } from '@/testing/builders';
 import { CoOccurringRow } from '@/components/visualisations/transforms/activityDetail';
+import type { ActivityCorrelationRawRow } from '@/components/visualisations/transforms/activityCorrelation';
+import { moodColor } from '@/components/timeline/moodColor';
+import { themeTokens } from '@/testing/theme';
 
 const groups: ActivityGroup[] = [
     { id: 1, name: 'Exercise', sort_order: 1 },
@@ -90,6 +93,8 @@ const groups: ActivityGroup[] = [
 let rows: Map<number, Activity>;
 let entryRows: { id: number; date: string; mood: number }[];
 let coRows: CoOccurringRow[];
+/** Every entry in the window with its activities (the with/without comparison). */
+let corrRows: ActivityCorrelationRawRow[];
 
 const walk: Activity = {
     id: 5,
@@ -120,6 +125,7 @@ function installDb(): MockDb {
     db.getAllAsync.mockImplementation(async (sql: string) => {
         if (sql === ENTRIES_FOR_ACTIVITY_IN_RANGE) return entryRows;
         if (sql === CO_OCCURRING_ACTIVITIES_IN_RANGE) return coRows;
+        if (sql === ACTIVITY_CORRELATION) return corrRows;
         if (/FROM activity_groups/.test(sql)) return groups;
         return [];
     });
@@ -174,6 +180,7 @@ beforeEach(() => {
         { id: 2, date: '2026-06-12T12:00:00.000Z', mood: 8 },
     ];
     coRows = [];
+    corrRows = [];
     mockCurrentDb = installDb();
     mockUpdateActivity.mockImplementation(async (_db, id: number, name: string) => {
         rows.set(id, { ...rows.get(id)!, name });
@@ -348,6 +355,34 @@ describe('ActivityInsightsDetail: header', () => {
         });
         await waitFor(() =>
             expect(editButton().props.accessibilityState).toMatchObject({ disabled: false })
+        );
+    });
+});
+
+describe('ActivityInsightsDetail: with / without bars', () => {
+    it('shades each bar by its own average', async () => {
+        // Six days with Walk at mood 9, six without at mood 3: enough samples on
+        // both sides for the comparison card (MIN_SAMPLES = 5).
+        corrRows = Array.from({ length: 12 }, (_, i) => {
+            const withWalk = i < 6;
+            return {
+                entry_id: i + 1,
+                date: `2026-06-${String(i + 1).padStart(2, '0')}T02:00:00.000Z`,
+                mood: withWalk ? 9 : 3,
+                activity_id: withWalk ? walk.id : null,
+                activity_name: withWalk ? walk.name : null,
+            };
+        });
+        await renderDetail();
+        await waitFor(() => expect(screen.getByTestId('compare-fill-without')).toBeTruthy());
+
+        const fill = (id: string) =>
+            StyleSheet.flatten(screen.getByTestId(id).props.style).backgroundColor;
+        const theme = themeTokens('dark');
+        expect(fill('compare-fill-with')).toBe(moodColor(9 + 0.5, theme.accent, theme.overlays.tag));
+        // The Without bar once took its shade from the With average.
+        expect(fill('compare-fill-without')).toBe(
+            moodColor(3 + 0.5, theme.textSecondary, theme.overlays.tag),
         );
     });
 });
