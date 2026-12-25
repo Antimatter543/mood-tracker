@@ -42,6 +42,7 @@ jest.mock('@/context/SettingsContext', () => ({
             show_mood_benchmarks: true,
             activity_carryover: false,
             activity_per_entry: false,
+            default_timeframe: 'alltime',
             date_format: 'system',
             reminders: '[]',
         },
