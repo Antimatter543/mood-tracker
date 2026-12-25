@@ -4,6 +4,7 @@ import {
     DATE_FORMAT_PREFS,
     type DateFormatPref,
 } from '@/lib/dateFormat';
+import type { Timeframe } from '@/components/visualisations/transforms/periodWindow';
 
 export const SETTINGS_REGISTRY = {
     fab_position: {
@@ -68,6 +69,22 @@ export const SETTINGS_REGISTRY = {
         description:
             'Count activities toward your mood for single mood entries instead of daily averages',
     },
+    default_timeframe: {
+        key: 'default_timeframe',
+        // The period length the app opens with. 'alltime' keeps the behaviour
+        // from before the period picker existed (and before this setting).
+        default: 'alltime' as Timeframe,
+        type: 'select',
+        label: 'Default Time Period',
+        description: 'The period all charts open with when the app starts',
+        options: [
+            { label: 'Week', value: 'week' },
+            { label: 'Month', value: 'month' },
+            { label: '3 Months', value: '3months' },
+            { label: 'Year', value: 'year' },
+            { label: 'All Time', value: 'alltime' },
+        ],
+    },
     date_format: {
         key: 'date_format',
         // The user's numeric-date ordering. Raised by a Play reviewer ("is there
@@ -115,6 +132,7 @@ export type SettingValues = {
     show_mood_benchmarks: boolean;
     activity_carryover: boolean;
     activity_per_entry: boolean;
+    default_timeframe: Timeframe; // 'week' | 'month' | '3months' | 'year' | 'alltime'
     date_format: DateFormatPref;  // 'system' | 'mdy' | 'dmy' | 'ymd', see lib/dateFormat.ts
     reminders: string;  // JSON-encoded Reminder[] — parse with lib/reminders.parseReminders
 };
