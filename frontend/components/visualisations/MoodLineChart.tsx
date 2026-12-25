@@ -152,7 +152,7 @@ const MINMAX_LINE_WIDTH = 1.5;
 const MINMAX_LINE_OPACITY = 0.55;
 const MINMAX_DOT_OPACITY = 0.9;
 const MINMAX_DASH = '3 4';
-const GRID_OPACITY = 0.4;
+const GRID_OPACITY = 0.6;
 const GRID_LABEL_SIZE = 10;
 
 // --- Scrub ------------------------------------------------------------------
@@ -463,7 +463,7 @@ export const MoodLineChart: React.FC<MoodLineChartProps> = ({
                                         y1={g.y}
                                         x2={width - PAD_RIGHT}
                                         y2={g.y}
-                                        stroke={colors.border}
+                                        stroke={colors.grid}
                                         strokeOpacity={GRID_OPACITY}
                                         strokeWidth={1}
                                     />
