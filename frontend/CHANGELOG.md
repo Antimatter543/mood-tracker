@@ -3,6 +3,11 @@
 All notable changes to SoulSync are documented here. Versions follow
 [semver](https://semver.org/); each release ships an APK on GitHub Releases.
 
+## [2.21.2] - 2026-12-17
+
+### Changed
+- **Smaller, faster build.** No changes to how the app works.
+
 ## [2.21.1] - 2026-12-04
 
 ### Fixed
