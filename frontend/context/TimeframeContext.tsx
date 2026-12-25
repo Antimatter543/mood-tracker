@@ -26,6 +26,7 @@ import {
   formatPeriodLabel,
   granularityForDays,
   normaliseCustomRange,
+  normalizeTimeframe,
   PERIOD_LENGTH_DAYS,
   todayLocalDay,
   type DayRange,
@@ -182,13 +183,14 @@ export const TimeframeProvider: React.FC<{ children: ReactNode }> = ({ children 
   // handed down as a parameter, never a hook, once it reaches the transform.
   const { pref: dateFormatPref } = useDateFormat();
   const { settings } = useSettings();
+  // Normalised: a value this version doesn't know (e.g. from a restored backup)
+  // falls back to All Time instead of throwing in periodDayRange.
+  const defaultTimeframe = normalizeTimeframe(settings.default_timeframe, DEFAULT_TIMEFRAME);
   // The PILL the user picked. Opens on the "Default Time Period" setting
   // (registry default 'alltime'); stays put while a custom range is active so
   // clearing the range returns them to the preset they were on, and so the
   // paging bounds below never have to reason about a custom window.
-  const [presetTimeframe, setPresetTimeframe] = useState<Timeframe>(
-    settings.default_timeframe ?? DEFAULT_TIMEFRAME,
-  );
+  const [presetTimeframe, setPresetTimeframe] = useState<Timeframe>(defaultTimeframe);
   const [offset, setOffset] = useState(0);
   const [earliestEntryDay, setEarliestEntryDay] = useState<string | null>(null);
   // Non-null = custom mode. Only ever set through `normaliseCustomRange`, so an
@@ -236,7 +238,6 @@ export const TimeframeProvider: React.FC<{ children: ReactNode }> = ({ children 
   // The "Default Time Period" setting: applied once when settings finish
   // loading (the initial state already matches the registry default, so this
   // is a no-op until then) and again whenever the user changes the setting.
-  const defaultTimeframe = settings.default_timeframe ?? DEFAULT_TIMEFRAME;
   useEffect(() => {
     setTimeframe(defaultTimeframe);
   }, [defaultTimeframe, setTimeframe]);

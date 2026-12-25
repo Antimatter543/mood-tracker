@@ -50,6 +50,25 @@ export const PERIOD_LENGTH_DAYS: Record<BoundedTimeframe, number> = {
     year: 365,
 };
 
+/**
+ * Every timeframe. Built from PERIOD_LENGTH_DAYS (a Record over every bounded
+ * timeframe) so a new length can't be left out of this list.
+ */
+export const TIMEFRAMES: readonly Timeframe[] = [
+    ...(Object.keys(PERIOD_LENGTH_DAYS) as BoundedTimeframe[]),
+    'alltime',
+];
+
+/**
+ * Coerce a stored value to a timeframe, or `fallback`. The "Default Time Period"
+ * setting is stored as TEXT and a restore writes a backup's settings verbatim, so
+ * a newer or hand-edited backup can hold anything. An unknown value has no period
+ * length and makes periodDayRange throw, on every launch, so every read of the
+ * setting goes through here.
+ */
+export const normalizeTimeframe = (raw: unknown, fallback: Timeframe): Timeframe =>
+    (TIMEFRAMES as readonly unknown[]).includes(raw) ? (raw as Timeframe) : fallback;
+
 /** Far-past anchor for 'alltime' — effectively unbounded below. */
 export const ALLTIME_START = '1970-01-01T00:00:00.000Z';
 const ALLTIME_START_DAY = '1970-01-01';

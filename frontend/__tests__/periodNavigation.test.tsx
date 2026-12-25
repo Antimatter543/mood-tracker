@@ -152,6 +152,10 @@ describe('the "Default Time Period" setting', () => {
     beforeEach(() => {
         mockSettings.default_timeframe = 'alltime';
     });
+    // Leave the registry default behind for the describes below.
+    afterEach(() => {
+        mockSettings.default_timeframe = 'alltime';
+    });
 
     it('opens on the configured default instead of always All Time', async () => {
         mockSettings.default_timeframe = 'month';
@@ -199,6 +203,26 @@ describe('the "Default Time Period" setting', () => {
         expect(view.getByTestId('probe-window')).toHaveTextContent('2025-08-30..2026-08-29');
         expect(view.getByTestId('probe-offset')).toHaveTextContent('0');
     });
+
+    // A restore writes a backup's settings verbatim, so a newer or hand-edited
+    // backup can store a value this version has no period for. Before the guard,
+    // each of these threw in periodDayRange on every launch.
+    it.each(['decade', '', 'custom', 'Week'])(
+        'opens on All Time for a stored value it does not know (%j)',
+        async (stored) => {
+            (mockSettings as { default_timeframe: string }).default_timeframe = stored;
+            earliestEntryIso = '2024-01-01T00:00:00.000Z';
+            const view = await render(
+                <TimeframeProvider>
+                    <PeriodNavigator />
+                    <Probe />
+                </TimeframeProvider>,
+            );
+            await act(async () => {});
+
+            expect(view.getByTestId('probe-window')).toHaveTextContent('1970-01-01..2026-08-29');
+        },
+    );
 });
 
 describe('PeriodNavigator — initial state', () => {
