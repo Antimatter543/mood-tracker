@@ -16,6 +16,7 @@ Import each module directly. There is no barrel, because the modules load differ
 | `clock.ts` | The app clock (`lib/clock.ts`) for tests: `freezeNow(at = FIXED_NOW)` pins every `now()` reader (screens, db layer, lib IO) to one instant and returns it; `unfreezeNow()` restores the wall clock. `jest.afterEnv.ts` unfreezes before every test, so freeze in `beforeEach` or in the test, never `beforeAll`. Only `now()` readers see it: a test whose timers must also move uses `jest.useFakeTimers` as well. |
 | `rntl.ts` | Render-tree helpers: `styleOf`, `walkTree`, `findNodes`, `collectByStyle`, `countByType`, `svgStrings`. |
 | `sourceScan.ts` | The shared source-scan helper, for shape bugs only. |
+| `expoTemplate.ts` | `expoTemplateFile('android/build.gradle')`: a file from the installed Expo SDK's prebuild template, what `expo prebuild` starts from before any config plugin runs. Run a plugin's rewrite on the real file so an SDK upgrade that reshapes it fails at the PR gate. |
 
 ## Rules (see code-quality-reference §9)
 - Never redefine one of these per file. An input shape that only ONE suite uses (a transform's raw row type, say) may stay a local helper in that suite: do not invent a shared builder for it.

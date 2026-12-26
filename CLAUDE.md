@@ -186,7 +186,8 @@ no dev-client/`eas update` wiring for this app.
 APK is optimized: `eas.json` preview profile = **arm-only ABIs** (via `plugins/withReleaseAbis.js`,
 drops x86/x86_64 emulator libs) **+ R8 minify + resource shrink** (`expo-build-properties`) **+ R8 optimization**
 (`plugins/withR8Optimization.js`: the template's proguard-android.txt carries `-dontoptimize`; Play's DEX rule needs it
-on, and `release-apk.yml` asserts it from the AAB's r8.json). ~45MB, not ~98MB.
+on, and `release-apk.yml` asserts it from the AAB's r8.json) **+ AGP 8.12.3** (`plugins/withPatchedAgp.js`: RN's 8.12.0 has an
+R8 that overflows r8.json's stats, so Play reads none; delete the plugin once RN's catalog is >= 8.12.3). ~45MB, not ~98MB.
 
 ## On-device QA (the only reliable way to verify UI on this app)
 - Pixel 3 via adb-tls (`adb devices` for the current adb-tls address, the port rotates), app `com.raeduslabs.soulsyncapp`, **unlock with ~/bin/astra-pixel-unlock.sh (holds the PIN; private, never commit it)**.

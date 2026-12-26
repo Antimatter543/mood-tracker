@@ -71,6 +71,7 @@
       ],
       "./plugins/withReleaseAbis",
       "./plugins/withR8Optimization",
+      "./plugins/withPatchedAgp",
       "react-native-health-connect",
       "./plugins/withHealthConnect.js",
       "expo-image",
