@@ -1,5 +1,24 @@
 # SoulSync — Project Lessons
 
+## 2026-12-26: AGP 8.12.0's R8 overflows the r8.json stats, so Play Console read none (Play DEX requirement)
+
+Play reads shrinking / optimization / obfuscation percentages from the bundle's `r8.json`, but ignores them
+(falls back to heuristics, shows Optimization "-" and Shrinking "-") when R8 is one that can overflow them for a
+large app: AGP 8.10.0-8.10.1, 8.11.0-8.11.1, 8.12.0-8.12.2 (R8 8.12.x earlier than 8.12.19). Patched: AGP 8.11.2+,
+8.12.3+, 8.13.0+, 9.0.0+ (developer.android.com/google/play/vitals/code-optimization, "R8 version stats overflow").
+We build with RN's `agp = "8.12.0"` (`@react-native/gradle-plugin/gradle/libs.versions.toml`); the 2.22.0 AAB's r8.json says
+`"version": "8.12.14"` and its `app-metadata.properties` says `androidGradlePluginVersion=8.12.0`.
+
+- **Fix:** `plugins/withPatchedAgp.js` writes `:8.12.3` onto the template's unversioned
+  `classpath('com.android.tools.build:gradle')` at prebuild (a second request for the module, so Gradle's
+  highest-version resolution takes it over RN's 8.12.0) and throws if the line is not in a shape it knows.
+  8.12.3 is RN's own minor, the smallest change. Delete the plugin once RN's catalog is at 8.12.3 or higher.
+- **Proof is the artifact, not the config:** `__tests__/patchedAgpPlugin.test.ts` and a local prebuild prove the
+  LINE, only a CI build proves Gradle resolved it. Read `androidGradlePluginVersion=` from the built APK's
+  `META-INF/com/android/build/gradle/app-metadata.properties` (AAB: `base/root/META-INF/...`): it must say 8.12.3.
+- **Google's caution:** moving to a patched AGP can surface a "bad behavior" finding that the heuristics hid, if
+  shrinking or optimization is under 25%. The `release-apk.yml` step "Assert R8 optimized the Play AAB" is the guard.
+
 ## 2026-12-16: R8 ran with its optimizer OFF in every release (Play DEX requirement)
 
 Play (answer/18852573, enforced 2027-02-15) needs an app with > 10 MB of DEX to reach 25% coverage on
