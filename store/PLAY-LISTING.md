@@ -89,6 +89,10 @@ gplay listings get --package com.raeduslabs.soulsyncapp --edit "$EID" --locale e
 
 ---
 
+## Promo video (en-US, en-GB, en-AU, en-IN)
+
+https://www.youtube.com/watch?v=7q3JUZHy35c
+
 ## 4. Screenshots
 
 Regenerate the whole rail with one command. Do not hand-edit the outputs:
